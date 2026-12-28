@@ -45,6 +45,7 @@ function createContext(results, detail) {
   const blocks = k => once('blocks ' + k, () => blockStats(D(k).blocks, indelsOf(k)));
   const masks = (k) => once('masks ' + k, () => alignedMasks(seqOf(k[0]), seqOf(k[1]), detail.pairs[k], indelsOf(k)));
   // Positions in genome A where only A, only B, only C, or all three differ. The engine counts them where the three alignments agree (Three::sites).
+  const partners = k => once('partners ' + k, () => partnersOf([seqOf(k[0]), seqOf(k[1])], D(k), masks(k)));      // [contigs of the first genome, contigs of the second]
   const trio = () => once('trio', () => detail.three ?? privateSites(detail.pairs.AB, detail.pairs.AC, masks('AB').a, masks('AC').a));
   const families = () => once('families', () => (results.proteinGroups ? { A: 0, B: 0, C: 0, AB: 0, AC: 0, BC: 0, ABC: 0, ...results.proteinGroups } : familiesOf(detail.orfs.map(o => o.length), Object.fromEntries(pairNames.map(k => [k, detail.pairs[k].proteins])))));
   // Genes of genome l that overlap [from, to). part = the smallest part of the gene that must be inside.
@@ -216,6 +217,17 @@ function createContext(results, detail) {
     for (const e of list) e.copy = e.kind.startsWith('only ') && e.share !== null && e.share >= S.copyShare;
     return list;
   });
+  // Do the pieces sit close together? The first genome is cut into n equal parts for its n pieces: chance alone gives one piece for each part.
+  // seen = parts with 0, 1, 2, 3, and 4 or more pieces; chance = the same, as a part of all parts (binomial).
+  const clumps = k => once('clumps ' + k, () => {
+    const at = pieces(k).filter(e => e.label === k[0]).map(e => e.start + e.length / 2), n = at.length, count = new Array(n).fill(0), seen = [0, 0, 0, 0, 0], chance = [0, 0, 0, 0, 0];
+    if (!n) return { n, seen, chance, testable: false };
+    for (const p of at) count[Math.max(0, Math.min(n - 1, Math.floor(n * (p - 1) / span(k[0]))))]++;
+    for (const v of count) seen[Math.min(4, v)]++;
+    if (n === 1) chance[1] = 1; else { let term = exp(n * ln(1 - 1 / n)); for (let j = 0; j < 4; j++) { chance[j] = term; term *= (n - j) / (j + 1) / (n - 1); } chance[4] = Math.max(0, 1 - sumOf(chance.slice(0, 4))); }
+    const more = seen[0] - n * chance[0], noise = 2 * Math.sqrt(0.0972 * n), testable = n >= 20;     // 0.0972 = (1/e)(1 - 2/e): variance of the number of empty parts
+    return { n, seen, chance, testable, close: testable && more > noise, even: testable && more < -noise };
+  });
   const KINDS = k => [`only ${P(k).first}`, `only ${P(k).second}`, 'divergent', 'inverted', 'moved'];
   const kindFill = kind => (kind.startsWith('only ') ? fillOf(kind.slice(5)) : COLOR.diff);
 
@@ -382,10 +394,16 @@ function createContext(results, detail) {
   // "Questions and answers (n)": closed at the start. html = the result of answers()
   const quiz = html => { const n = html.split('<dt>').length - 1; return n ? `<details class="extra quiz"><summary>Questions and answers (${n})</summary><div>${html}</div></details>` : ''; };
   const setting = name => `<li><b>${name} = ${SETTINGS[name].value}</b> (${{ published: 'published', tool: 'tool default', ours: 'our choice' }[SETTINGS[name].origin]}). ${esc(SETTINGS[name].why)}${SETTINGS[name].source ? ' ' + cite(SETTINGS[name].source) : ''}</li>`;
+  // The values of 3GZ next to the output of the Linux commands (CHECKS in guide.js)
+  const compareWith = linux => {
+    const id = Object.keys(LINUX).find(name => LINUX[name] === linux), rows = id && CHECKS[id] ? CHECKS[id]({ results, D, events }) : [];
+    return rows.length ? wideTable(`tab-check-${id}`, 'Check your own work', `Read this in the output of the commands, and compare it with 3GZ.${three ? ' The commands use genomes A and B. For another pair, write its letters.' : ''}`,
+      rows.map(([name, why, of, pair]) => ({ name, note: why, of, pair: pair && ((p, k) => pair(p, k, { D, events })) })), { caption: 'h4', first: 'In the output' }) : '';
+  };
   const method = (words, formulas, settings, linux, differs) => `<details class="method"><summary>Method, settings and Linux commands</summary><div>
     ${words.map(t => `<p>${t}</p>`).join('')}${formulas.length ? `<ul class="formula">${formulas.map(f => `<li>${f}</li>`).join('')}</ul>` : ''}
     ${settings.length ? `<h4>Settings</h4><ul>${settings.map(setting).join('')}</ul>` : ''}
-    ${linux.length ? `<h4>Do it yourself in Linux</h4><pre>${linux.map(esc).join('\n')}</pre>` : ''}
+    ${linux.length ? `<h4>Do it yourself in Linux</h4><pre>${linux.map(esc).join('\n')}</pre>${compareWith(linux)}` : ''}
     ${differs.length ? `<h4>Your number may differ, because</h4><ul>${differs.map(d => `<li>${d}</li>`).join('')}</ul>` : ''}</div></details>`;
   // Buttons for sequences: fastaButton('pieces', 'Save ...', () => [[name, letters], ...]). listenFasta(section) makes them work.
   const fastaFiles = new Map();
@@ -442,13 +460,13 @@ function createContext(results, detail) {
     { q: 'Why is this level closed for this pair?', a: tooFar(k), more: `3GZ needs an ANI of ${LIMITS.minAni.value}% or more, and ${100 * LIMITS.minAf.value}% or more of one genome must align.`, at: 'fig-dotplot', see: 'Graph: dot plot' },
     { q: 'What can I use for this pair?', a: P(k).copies ? 'Remove the second copy of the sequence from the file, and start 3GZ again.' : `The proteins. ${P(k).aai === null ? 'But we found no matching proteins.' : `Their mean identity (AAI) is ${strong(identityText(P(k).aai))}, from ${many(P(k).proteinPairs, 'pair')}.`} The words of 21 bases (level 2) and the composition (level 1) work for every pair, too.`, more: '', at: 'fig-proteins', see: 'Level 7: proteins' },
     { q: 'Which genomes can I compare base by base?', a: `Genomes of the same species, or of close species. Their ANI is usually above ${LIMITS.lettersAni.value}%.`, more: `Between ${LIMITS.minAni.value}% and ${LIMITS.lettersAni.value}% 3GZ gives a list, with a warning.`, at: 'about', see: 'Limits and sources' }];
-  const facts = k => ({ G, three, results, pairNames, p: P(k), a: P(k).first, b: P(k).second, detail: D(k), genome, place: cell, skew, genes, silent: () => silent(k), families, genesIn, oddOne, snpRate, rateText, mobile: l => mobile(l, k), gcText, spread: () => spread(k), gaps: () => gaps(k), blocks: () => blocks(k), topWindows: () => topWindows(k),
-    longestGap: () => longestGap(k), pieces: () => pieces(k), changes: () => changes(k), sameProteins: () => sameProteins(k), classes: () => classes(k), changedGenes: () => changedGenes(k), inside: () => inside(k), alone: side => alone(side, k), closed: () => closed(k) });
+  const facts = k => ({ G, three, results, pairNames, p: P(k), a: P(k).first, b: P(k).second, detail: D(k), genome, place: cell, skew, genes, silent: () => silent(k), families, genesIn, oddOne, snpRate, rateText, mobile: l => mobile(l, k), gcText, spread: () => spread(k), gaps: () => gaps(k), blocks: () => blocks(k), partners: () => partners(k), topWindows: () => topWindows(k),
+    longestGap: () => longestGap(k), pieces: () => pieces(k), clumps: () => clumps(k), changes: () => changes(k), sameProteins: () => sameProteins(k), classes: () => classes(k), changedGenes: () => changedGenes(k), inside: () => inside(k), alone: side => alone(side, k), closed: () => closed(k) });
 
   return { results, detail, G, labels, pairNames, three, genome, seqOf, orfsOf, P, D, isOpen, openPairs, conclusion, badge, pairBadges, who, shortName,
-    once, skew, genes, contigs, tetra, silent, spread, gaps, blocks, indelsOf, masks, trio, families, genesIn, geneNames, gcOf, changes, changedGenes, inside, alone, sameProteins, classes, windowPlace, topWindows, longestGap, snpRate, rateText, gcText,
+    once, skew, genes, contigs, tetra, silent, spread, gaps, blocks, indelsOf, partners, masks, trio, families, genesIn, geneNames, gcOf, changes, changedGenes, inside, alone, sameProteins, classes, windowPlace, topWindows, longestGap, snpRate, rateText, gcText,
     span, xOf, where, cell, strandSign, across, goTo, goFrom, goMark, clickable, lens, placeTicks, binPlace, effectWords, TYPE_WORDS, zoneWords, amino, cite, farWords, farNote,
-    events, search, elsewhere, mobile, pieces, KINDS, kindFill, density, track, rateTip, highest, poissonRows,
+    events, search, elsewhere, mobile, pieces, clumps, KINDS, kindFill, density, track, rateTip, highest, poissonRows,
     toggle, explain, table, saveTable, full, figure, noGraph, tableBlock, panel, none, together, forPairs, pairTables, wideTable,
     LEVEL, TITLE, voices, sentences, sameOnce, say, speech, seenList, stepBox, answers, quiz, later, more, fastaButton, listenFasta, method, download, downloads, section, small, smallBars, smallColumns, smallShares, noTrio, oddOne, facts };
 }
