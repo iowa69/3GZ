@@ -39,14 +39,17 @@ const KNOWN_LIMITS = [
   '<b>Repeats.</b> In a long exact repeat, the true partner of a copy is not certain. We flag these SNPs and indels with "repeat".',
   '<b>Distant genomes.</b> Below 90% identity our ANI is too high, because only the similar parts align. Below 80%, or if less than 15% aligns, we give no ANI and no SNP list.',
   '<b>Contig ends.</b> A SNP in the last few bases of a contig, or at the start point of a circular genome, may not be listed. These bases are counted as not aligned.',
-  '<b>Overlapping genes.</b> If a base is in two predicted genes, we give the effect on the longer one only.',
   '<b>The 80% rule.</b> A long stretch below 80% identity (for example 200 bases at 70%) is one "divergent" segment. A shorter one stays a group of SNPs and indels. The exact ends of such a segment depend on our settings.',
   '<b>Short inversions.</b> An inversion shorter than about 100 bases may be listed as a group of SNPs and indels, not as one inversion. Look for the note "close to another difference".',
   '<b>Genes are predictions.</b> We do not read annotation files (GFF or GenBank). Genes below 100 amino acids and RNA genes are missed. Start positions are uncertain.',
-  '<b>Reads test known differences only.</b> They do not find new ones, and we do not map them. We tested this part with simulated reads only.',
+  '<b>Genetic code.</b> We use genetic code 11, the code of most bacteria. In bacteria with another code, for example Mycoplasma (code 4), many proteins are cut at a wrong stop codon. 3GZ warns if it finds signs of this.',
+  '<b>Overlapping genes.</b> If a base is in two predicted genes, we give the effect on the longer one only.',
+  '<b>Reads.</b> We do not map them. They test the differences between the genomes, and they show places of an assembly that no read supports. We tested this part with simulated reads only.',
+  '<b>Reasons.</b> 3GZ knows no gene names and no database. So it cannot prove a reason. It lists the facts for and against each one.',
   '<b>Plasmids.</b> A FASTA file does not say if a contig is a plasmid. We treat every contig as a possible circle when we compare start points.',
   '<b>Size.</b> At most 20 million bases per genome, and at most three genomes.',
-  '<b>Tested on.</b> We tested this version on Linux. The same files must give the same result checksum on every system. If they do not, please tell us.',
+  // LEAD: please check this entry before each release. It must say only what was really tested. The second sentence is true until the new version has run on these systems.
+  '<b>Tested on.</b> The version before this one ran on Windows 11 (ARM), Windows Server 2025, macOS on Apple Silicon and Intel, and Ubuntu 24.04 and 26.04. This version is not tested on all these systems yet. The same files must give the same result checksum on every system. If they do not, please tell us.',
 ];
 
 // Sources of the methods that only the report uses: [citation, DOI, what it is used for]

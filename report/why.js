@@ -9,7 +9,7 @@ PARTS.why = R => {
 
   // ----- the graph or table that shows a fact. The words come from conclusion.cpp; the first rule that fits is used. A fact without a rule has no link.
   const PLACES = [[/keep the amino acid/, 'fig-effects', 'Graph: effects'], [/windows?\b/, 'fig-density', 'Graph: SNP density'], [/reads of genome|the reads (show|cover)/, 'fig-evidence', 'Graph: reads'], [/predicted proteins|proteins have a partner/, 'fig-proteins', 'Graph: protein pairs'],
-    [/whole contig|contig has|contigs of its own|of \d[\d,]* bases or more|different DNA|GC content|extra pieces? .*(copy|another place|in one file)|extra piece at/, 'tab-pieces', 'Table: pieces'], [/insertion sequence|again in the same genome|of them occur|occurs? again/, 'fig-sizes', 'Graph: sizes'],
+    [/whole contig|contig has|contigs of its own|of \d[\d,]* bases or more|different DNA|GC content|extra pieces? .*(copy|another place|in one file)|extra piece at/, 'tab-events', 'Table: pieces'], [/insertion sequence|again in the same genome|of them occur|occurs? again/, 'fig-sizes', 'Graph: sizes'],
     [/inverted or in another place/, 'fig-map', 'Graph: map'], [/strand|start point|different points|equal partner|aligned sequence is in/, 'fig-dotplot', 'Graph: dot plot'], [/run of|in a repeat|near the end of a contig/, 'fig-zones', 'Graph: difficult places'], [/SNP|small difference/, 'tab-calls', 'Table: SNPs, indels'], [/unknown letter/, 'fig-ledger', 'Graph: all bases'], [/align|partner/, 'fig-dotplot', 'Graph: dot plot']];
   const place = text => { const found = PLACES.find(q => q[0].test(text)); return found && !(found[1] === 'fig-evidence' && !G.some(g => g.reads)) ? ` <a class="see" href="#${found[1]}">${found[2]}</a>` : ''; };
 
