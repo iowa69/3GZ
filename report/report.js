@@ -74,10 +74,10 @@ function renderReport(root, results, detail) {
   // Tables as TSV: plain numbers, without the commas that make them easy to read
   const plain = t => String(t).trim().replace(/\s+/g, ' ').replace(/(\d),(?=\d{3}(?!\d))/g, '$1');
   const cellText = c => { const copy = c.cloneNode(true); copy.querySelectorAll('br').forEach(b => b.replaceWith(' ')); copy.querySelectorAll('.note-of').forEach(q => q.replaceWith(` (${q.textContent})`)); return plain(copy.textContent); };
-  const tableText = t => [...t.rows].map(r => [...r.cells].map(cellText));
+  const tableText = t => { const rows = [...t.rows].map(r => [...r.cells].map(cellText)), wide = Math.max(...rows.map(r => r.length)); return rows.map(r => r.concat(Array(wide - r.length).fill(''))); };   // the name of a group fills only the first column
   function saveTable(button) {
     const name = button.dataset.table, all = button.hasAttribute('data-full') ? R.full.get(name) : null, tables = [...button.parentElement.querySelectorAll('table')];
-    const rows = all ? [all.head, ...all.rows()].map(r => r.map(c => plain(String(c).replace(/<br>/g, ' ').replace(/<[^>]*>/g, '')))) : tables.length === 1 ? tableText(tables[0])
+    const rows = all ? [all.head, ...all.rows()].map(r => r.map(c => plain(String(c).replace(/<br>/g, ' ').replace(/<\/?[a-z][^>]*>/g, '')))) : tables.length === 1 ? tableText(tables[0])
       : tables.flatMap((t, i) => tableText(t).slice(i ? 1 : 0).map((r, j) => [i || j ? t.closest('[data-part]')?.dataset.part ?? '' : 'Genomes', ...r]));   // several tables in one box: a first column says which genomes
     saveFile(`${R.labels.join('')}_${name}`, rows.map(r => r.join('\t')).join('\n') + '\n');
   }
