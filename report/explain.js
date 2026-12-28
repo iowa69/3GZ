@@ -2,7 +2,7 @@
 //
 // Fixed pattern, approved by the professor: what it shows, how to read it, what it cannot tell you, be careful.
 // Rules: short sentences, one idea in each, the correct scientific term. Formulas belong in the Method box.
-// The text of the moving view (zoom) is in zoom.js. c = { A, B: letters of the pair, p: the pair, bpPerPixel, n3: three genomes?, noun: what the UpSet graph counts, if not 21-mers }
+// The texts of the moving view (zoom) and of the SNP density are in zoom.js. c = { A, B: letters of the pair, p: the pair, bpPerPixel, n3: three genomes?, noun: what the UpSet graph counts, if not 21-mers }
 
 const EXPLAIN = {
   answer: c => ({
@@ -27,6 +27,15 @@ const EXPLAIN = {
       ['A vertical line through the bar', 'the end of a contig. Many lines mean a draft assembly.']],
     cannot: `It cannot show single SNPs. Two aligned parts can still have many different bases. Two unrelated genomes can also have equal size and equal GC.`,
     careful: `In a draft assembly the order of the contigs is not known. The GC line then has no true order either. A repeat with more copies in one genome can look like a part without a partner.` }),
+  circle: c => ({
+    shows: `One turn of the circle is genome ${c.A}, or its longest contig. We cut it into ${c.parts} equal parts of about ${c.bin} bases. Each ring shows one value for each part. Move the mouse over a part to read all its values. Click it to see the place in level 4.`,
+    read: [['A gap in a ring "aligned with"', `the other genome has no partner for this part of ${c.A}.`],
+      ['High plum bars', 'a region with many SNPs. If the bars are high on both sides of a gap, the region is variable.'],
+      ['The GC skew changes from inside to outside, and back', 'these two places are usually the origin and the terminus of replication.'],
+      ['Most genes on one strand in one half, and on the other strand in the other half', 'many genes point in the same direction as the replication.'],
+      ['A gap where the GC content is also different', 'the DNA may come from another source, for example from a phage.']],
+    cannot: `It cannot show exact values. The outer rings look larger than the inner rings, and curved bars are hard to compare. Use a graph with a straight line (level 4) or the exact numbers for this.`,
+    careful: `The file does not prove that the DNA is a circle. We draw one, because most bacterial chromosomes are circular. Base 1 of the file is at the top. A part without a partner has no SNPs, so read the rings together.` }),
   kmers: c => ({
     shows: `We cut each genome into all its words of 21 bases. These are called k-mers. The bar shows which words are found in ${c.n3 ? 'all three genomes, in two, or in one only' : 'both genomes, or in one only'}.`,
     read: [['A long grey part', 'most words are shared. The genomes are very similar.'],
@@ -49,7 +58,7 @@ const EXPLAIN = {
       ['A plum line away from the grey lines', 'the region is in another place. This is called a translocation. A circle marks each plum line, because some are very short.'],
       ['All grey lines slope down', `the file of ${c.B} is written from the opposite strand. This is not an inversion.`],
       ['A gap', 'the region is missing in one genome, or it is too different to align.']],
-    cannot: `It cannot show a SNP. One pixel covers about ${c.bpPerPixel} bases. A perfect diagonal can still hide thousands of SNPs. Level 6 lists them.`,
+    cannot: `It cannot show a SNP. One pixel covers many bases, in a bacterial genome often thousands. A perfect diagonal can still hide thousands of SNPs. Level 6 lists them.`,
     careful: `Most bacterial genomes are circular. The start point in the file is a choice. A jump in the line can come from this choice, not from biology. Repeats are not drawn, because their true partner is not certain.` }),
   identity: c => ({
     shows: `We cut the aligned part of genome ${c.A} into windows of 1,000 bases. For each window we calculate the identity. The bars show how many windows have each identity.`,
@@ -208,13 +217,6 @@ const EXPLAIN = {
     cannot: `It cannot tell you why a block ends. It can be a rearrangement, a large insertion, a region with many SNPs, or the end of a contig.`,
     careful: `The number of blocks depends on our settings. The part of the bases in long blocks changes much less.` }),
   // ----- level 4 -----
-  density: c => ({
-    shows: `The horizontal axis is the position in genome ${c.A}. The height is the number of SNPs per 1,000 aligned bases. The numbers 1 to 10 mark the ten windows with most SNPs. The table has the same numbers.`,
-    read: [['Low bars everywhere', 'the SNPs are spread over the genome.'],
-      ['High, narrow peaks', 'SNPs in clusters. Recombination with another strain is one possible reason.'],
-      ['Several numbers at the same place', 'one long region with many SNPs. It may have come from another strain.']],
-    cannot: `It cannot tell you the reason for a peak. Look at the genes, and at the zone of the SNPs.`,
-    careful: `Only windows with 500 aligned bases or more can be in the list. A region that does not align at all is even more different. Look for it in level 5.` }),
   poisson: c => ({
     shows: `We count the SNPs in each window of 1,000 bases. The bars show how many windows have this number of SNPs. The rings show how many windows we expect if chance alone places the SNPs. This is nearly a Poisson distribution.`,
     read: [['Bars and rings agree', 'chance alone can explain the pattern. This fits single mutations that add up over time.'],
@@ -246,11 +248,11 @@ const EXPLAIN = {
     cannot: `It cannot tell you why the pieces sit close together. One event can also give several pieces, if parts of the new DNA align.`,
     careful: `The test uses only the pieces that have a place in the first genome of the pair. With fewer than 20 pieces we do not judge: chance changes the picture too much.` }),
   sizes: c => ({
-    shows: `The pieces are sorted into groups by size. The height is the number of pieces. The colours tell you which genome has the piece.`,
+    shows: `The pieces are sorted into groups by size. The length of a bar is the number of pieces. The colours tell you which genome has the piece. A white bar with a plum frame means: both genomes have DNA here, but it does not align.`,
     read: [['Many pieces of 700 to 2,500 bases', 'this is the usual size of insertion sequences (IS). An IS is a short mobile element with one or two genes.'],
       ['Many of these pieces occur again in the same genome', 'many IS have several copies in a genome, so this is another hint.'],
       ['Many pieces below 200 bases', 'small insertions and deletions, for example another number of copies in a short tandem repeat.'],
-      ['One colour is much higher', 'one genome has more extra pieces than the other one.']],
+      ['One colour has much longer bars', 'one genome has more extra pieces than the other one.']],
     cannot: `It cannot tell you that a piece is an insertion sequence. The size and the copies are only hints. Search the piece in the ISfinder database to be sure.`,
     careful: `Two events at the same place are counted as one piece. Then the piece looks larger than each event was.` }),
   // ----- level 6 -----
@@ -497,20 +499,20 @@ const QUESTIONS = {
         a: inGenes ? `${strong(num(q.frame.inside[0]))} of ${many(inGenes, 'indel')} inside predicted genes (${pct(q.frame.inside[0] / inGenes, 1)}) ${q.frame.inside[0] === 1 ? 'has' : 'have'} a length of 3, 6, 9 ... bases. ${q.frame.outside[0] + q.frame.outside[1] ? `Between the genes it is ${pct(q.frame.outside[0] / (q.frame.outside[0] + q.frame.outside[1]), 1)}.` : ''}` : total ? 'No indel is completely inside a predicted gene.' : 'There is no indel.',
         more: !inGenes ? '' : 'Short indels are the most frequent, so the value between the genes is the best comparison. A higher value inside genes is a sign of selection against frameshifts.', at: 'fig-reading', see: 'Graph: reading frame' },
       { q: 'How many of these calls are less certain?',
-        a: `${strong(num(hard))} of ${many(small, 'difference')} (${pct(hard / small, 1)}) ${isAre(hard)} in a repeat, near a contig end, or in a run of equal bases.`,
+        a: `${strong(num(hard))} of ${many(small, 'SNP or indel', 'SNPs and indels')} of all sizes (${pct(hard / small, 1)}) ${isAre(hard)} in a repeat, near a contig end, or in a run of equal bases.`,
         more: 'A flag is a warning, not an error. The reads are the best way to test such a place.', at: 'fig-zones', see: 'Graph: how certain is each call' },
     ];
   },
 
   proteins: c => {
-    const { p, a, b } = c, far = p.mode === 'proteins', alone = [c.alone(0), c.alone(1)], lone = alone[0].list.length + alone[1].list.length, lost = alone[0].lost + alone[1].lost, q = far ? null : c.changes(), e = p.byEffect, inCodons = e[1] + e[2] + e[3] + e[4], silent = c.silent(), stops = q ? q.stops : 0, broken = q ? stops + e[6] + e[8] : 0, top = q ? c.changedGenes()[0] : null, inside = far ? null : c.inside();
+    const { p, a, b } = c, far = p.mode === 'proteins', same = c.sameProteins(), alone = [c.alone(0), c.alone(1)], lone = alone[0].list.length + alone[1].list.length, lost = alone[0].lost + alone[1].lost, q = far ? null : c.changes(), e = p.byEffect, inCodons = e[1] + e[2] + e[3] + e[4], silent = c.silent(), stops = q ? q.stops : 0, broken = q ? stops + e[6] + e[8] : 0, top = q ? c.changedGenes()[0] : null, inside = far ? null : c.inside();
     // what the reads say about exactly these changes
     const tested = broken ? [[a, 'readA'], [b, 'readB']].map(([l, key]) => [l, q.broken.filter(v => v.effect !== 4 && v[key])]).filter(x => x[1].length) : [], wrong = tested.filter(([l, list]) => list.some(v => v[l === a ? 'readA' : 'readB'] === 2));
     const evidence = !tested.length ? 'Without reads we cannot say if these changes are real or assembly errors.' : `${tested.map(([l, list]) => `The reads of genome ${l} support ${num(list.filter(v => v[l === a ? 'readA' : 'readB'] === 1).length)} of the ${num(list.length)} tested`).join('. ')}.${wrong.length ? ' If the reads contradict a change, it is probably an assembly error.' : ''}${tested.length === 1 ? ' The other genome was not tested.' : ''}`;
     if (!p.proteinsA && !p.proteinsB) return [{ q: 'How similar are the proteins?', a: 'We found no open reading frame of 100 amino acids or more in these genomes. So we cannot compare proteins.', more: 'The sequences may be too short for this level.', at: 'proteins', see: 'Level 7' }];
     const out = [
       { q: 'How similar are the proteins?',
-        a: p.aai === null ? 'We found no pair of matching proteins.' : `The mean amino acid identity (AAI) of ${many(p.proteinPairs, 'pair')} is ${strong(identityText(p.aai))}. ${strong(num(p.proteinsIdentical))} pairs (${pct(p.proteinsIdentical / p.proteinPairs, 1)}) have 100% identity.`,
+        a: p.aai === null ? 'We found no pair of matching proteins.' : `The mean amino acid identity (AAI) of ${many(p.proteinPairs, 'pair')} is ${strong(identityText(p.aai))}. ${strong(num(same.whole))} pairs (${pct(same.whole / p.proteinPairs, 1)}) are exactly the same${same.part ? `. ${num(same.part)} more ${same.part === 1 ? 'pair has' : 'pairs have'} 100% identity, but one end is different` : ''}.`,
         more: `${p.ani != null && p.aai !== null && p.aai < p.ani && Math.min(p.afA, p.afB) < 0.95 ? 'Here the AAI is lower than the ANI. One reason: the AAI also counts genes whose DNA is too different to align. The ANI leaves this DNA out. ' : ''}Many changes in the DNA do not change the protein. So proteins still match when the DNA is too different to align, and this level works without an ANI.`, at: 'fig-proteins', see: 'Graph: identity of the protein pairs' },
       { q: 'How many proteins have no partner in the other genome?',
         a: `${cap(listOf([[a, alone[0], p.proteinsA], [b, alone[1], p.proteinsB]].map(([l, q2, n]) => `${strong(num(q2.list.length))} of ${num(n)} in genome ${l}`)))}. ${lone ? `${lost ? `For ${strong(num(lost))} of them, the DNA of the gene does not align either. ` : ''}${far || lost === lone ? '' : `For ${lost ? `the other ${num(lone - lost)}` : lone === 1 ? 'this gene' : `these ${num(lone)}`}, the DNA is there, but we found no pair: the gene is broken, too different, predicted in another way, or an extra copy.`}` : ''}`,

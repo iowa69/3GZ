@@ -49,7 +49,7 @@ PARTS.three = R => {
     s += placeTicks('A', 292) + text(500, 312, 'Position in genome A', 'middle', 'axis');
     const parts = 20, per = LETTERS.map(l => { const c = new Array(parts).fill(0); for (const p of sites[l]) c[Math.min(parts - 1, Math.floor((p - 1) * parts / last))]++; return c; });
     const bars = few.filter(v => !v).length;
-    return figure('fig-private', `Where are these positions? ${LETTERS.map(l => `${num(sites[l].length)} only in ${l}`).join(', ')}`, bars > 1 ? 'The graphs with bars have the same scale.' : '', svg(1000, 318, 'Positions along genome A where only one genome differs', s), 'private',
+    return figure('fig-private', `Where are these positions? ${LETTERS.map(l => `${num(odd(l))} only in ${l}`).join(', ')}`, `${bars > 1 ? 'The graphs with bars have the same scale. ' : ''}${LETTERS.every(l => sites[l].length === odd(l)) ? '' : 'The graph also shows some positions outside of the core, so its numbers are a little higher.'}`, svg(1000, 318, 'Positions along genome A where only one genome differs', s), 'private',
       [['Part of genome A', 'Only A differs', 'Only B differs', 'Only C differs'], per[0].map((v, i) => [`${5 * i}% to ${5 * i + 5}%`, num(v), num(per[1][i]), num(per[2][i])])]);
   }
 
