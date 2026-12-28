@@ -65,8 +65,8 @@ PARTS['all-results'] = R => {
     const rows = (list, columns, of) => list.map((q, i) => `<tr${q[4] ? ` class="main${list[i + 1]?.[4] ? '' : ' end'}"` : ''}>${name(q)}${columns.map(c => `<td>${q[4] ? `<b>${of(q, c)}</b>` : of(q, c)}</td>`).join('')}</tr>`).join('');
     const one = (heads, body) => `<div class="scroll"><table class="matrix"><thead><tr>${heads}</tr></thead><tbody>${body}</tbody></table></div>`;
     const levels = q => LEVELS[q[0]][1], all = { head: ['Part', 'Measure', ...labels, ...pairNames.map(k => `${k[0]} and ${k[1]}`)], count: ofGenome.length + ofPair.length, rows: () => [...ofGenome.map(q => [levels(q), q[1], ...G.map(g => q[2](g)), ...pairNames.map(() => '')]), ...ofPair.map(q => [levels(q), q[1], ...labels.map(() => ''), ...pairNames.map(k => String(valueOf(q, k)).replace(/<br>/g, ', '))])] };
-    return `<div class="tableblock results" id="tab-key"><div><h3>Each genome</h3>${one(`<th scope="col">Measure</th>${labels.map(l => `<th scope="col">${badge(l)}</th>`).join('')}`, rows(ofGenome, G, (q, g) => q[2](g)))}${circleFigure(home)}</div>
-      <div><h3>${three ? 'Each pair' : 'The pair'}</h3>${one(`<td class="corner"><b>Measure</b></td>${pairNames.map(k => `<th scope="col">${pairBadges(k)}</th>`).join('')}`, rows(ofPair, pairNames, valueOf))}<p class="after">${saveTable('key', all)}</p></div></div>`;
+    return `<div class="results"><div id="tab-key"><div><h3>Each genome</h3>${one(`<th scope="col">Measure</th>${labels.map(l => `<th scope="col">${badge(l)}</th>`).join('')}`, rows(ofGenome, G, (q, g) => q[2](g)))}</div>
+      <div><h3>${three ? 'Each pair' : 'The pair'}</h3>${one(`<td class="corner"><b>Measure</b></td>${pairNames.map(k => `<th scope="col">${pairBadges(k)}</th>`).join('')}`, rows(ofPair, pairNames, valueOf))}<p class="after">${saveTable('key', all)}</p></div></div>${circleFigure(home)}</div>`;
   }
 
   // ----- the circular map -----
@@ -90,7 +90,7 @@ PARTS['all-results'] = R => {
     const { c, bins, rings, mean } = circle(l), open = rings.filter(q => q.open), n = bins.length, X0 = 270, Y0 = 229, turn = i => 2 * Math.PI * i / n, at = (r, i) => `${(X0 + r * Math.sin(turn(i))).toFixed(1)} ${(Y0 - r * Math.cos(turn(i))).toFixed(1)}`;
     const rates = open.flatMap(q => bins.map((b, i) => rate(q, i))).filter(Boolean).sort((a, b) => a - b), high = rates[Math.floor(0.9 * rates.length)] || 1, top = [1, 2, 3, 5, 10, 20, 30, 50, 100, 200, 300].find(v => v >= high) || 500, topGc = Math.max(0.01, ...bins.map(b => Math.abs(b.gc - mean))), topSkew = Math.max(0.02, ...bins.map(b => Math.abs(b.skew)));
     const block = (r0, r1, i) => `M${at(r0, i)}L${at(r1, i)}L${at(r1, i + 1)}L${at(r0, i + 1)}Z`, path = (d, fill) => (d ? `<path d="${d}" fill="${fill}"/>` : '');
-    const legend = [], pick = open.length === 1 ? 6 : 0;
+    const legend = [], pick = [16, 6, 0][open.length];
     let r = 197, s = '';
     const ring = (height, name, swatch, draw) => { const inner = r - height; s += draw(inner, r); legend.push([name, swatch, inner + height / 2]); r = inner - 4; };
     const bars = f => (r0, r1) => bins.map((b, i) => { const v = f(b, i); return v > 0 ? block(r0, r0 + Math.max(1.6, (r1 - r0) * Math.min(1, v)), i) : ''; }).join('');
@@ -132,7 +132,7 @@ PARTS['all-results'] = R => {
       [`${num(L.same)} same`, `${many(L.snp, far ? 'mismatch' : 'SNP', far ? 'mismatches' : 'SNPs')}${L.unknown ? `, ${num(L.unknown)} unknown (N)` : ''}`, `${num(L.indel + L.unaligned)} without a partner`].forEach((words, j) => { s += text(32, y + 53 + j * 20, words, 'start', 'tick strong'); });
     });
     const share = (v, l) => pct(v / genome(l).length, 3), kinds = [['The same', 'same'], [far ? 'Mismatches' : 'SNPs', 'snp'], ['In indels', 'indel'], ['Not aligned', 'unaligned'], ['Aligned with an unknown letter (N)', 'unknown']];
-    return panel(`${pct(p.ledgerA.same / genome(k[0]).length, 1)} of ${k[0]} and ${pct(p.ledgerB.same / genome(k[1]).length, 1)} of ${k[1]} the same`, '', svg(340, 230, `All bases of genome ${k[0]} and genome ${k[1]}, counted once`, s), 'ledger',
+    return panel(`the same: ${pct(p.ledgerA.same / genome(k[0]).length, 1)} of ${k[0]}, ${pct(p.ledgerB.same / genome(k[1]).length, 1)} of ${k[1]}`, '', svg(340, 230, `All bases of genome ${k[0]} and genome ${k[1]}, counted once`, s), 'ledger',
       [['Bases', `Genome ${k[0]}`, `Part of ${k[0]}`, `Genome ${k[1]}`, `Part of ${k[1]}`], kinds.map(([name, q]) => [name, num(p.ledgerA[q]), share(p.ledgerA[q], k[0]), num(p.ledgerB[q]), share(p.ledgerB[q], k[1])]).concat([['Sum', num(genome(k[0]).length), '100%', num(genome(k[1]).length), '100%']])]);
   }
   // The published limits, applied to these genomes
@@ -146,17 +146,17 @@ PARTS['all-results'] = R => {
       row('Difference in GC content', `${LIMITS.gcSpecies.value} point`, k => { const d = Math.abs(genome(k[0]).gc - genome(k[1]).gc); return `${d && d < 0.001 ? '<0.001' : fix(d, d && d < 0.1 ? 3 : 2)}<br>${d <= LIMITS.gcSpecies.value ? 'inside' : 'larger'}`; }, cite('meier2014'), 'larger: unusual for one species'),
       row('Tetranucleotide correlation', '0.999', k => (P(k).tetra === null ? none : `${correlationText(P(k).tetra)}<br>${P(k).tetra > 0.999 ? 'above' : 'below'}`), cite('richter2009'), 'above: fits one species, together with the ANI')]);
   };
-  return { draw: () => `<section id="all-results"><header><h2>All results in one table</h2><p>Bold: the main results. The number before each measure is its level${reads ? ' (R: reads' : ''}${t ? `${reads ? ', ' : ' ('}T: three genomes` : ''}${reads || t ? ')' : ''}: click it to go there.</p></header>${mainTable()}${more('all-results', [['fig-ledger', () => together('fig-ledger', { name: 'Every base, counted once', side: true, all: true, words: 'All bars have the same scale.' }, ledgerFigure)], ['tab-limits', limitTable], ...others.map(l => [`fig-circle-${l}`, () => circleFigure(l, `fig-circle-${l}`)])])}</section>` };
+  return { draw: () => `<section id="all-results"><header><h2>All results in one table</h2><p>Bold: the main results. The number before each measure is its level${reads ? ' (R: reads' : ''}${t ? `${reads ? ', ' : ' ('}T: three genomes` : ''}${reads || t ? ')' : ''}: click it to go there.</p></header>${mainTable()}${more('all-results', [['fig-ledger', () => together('fig-ledger', { name: 'Every base, counted once', side: true, all: true, words: 'All bars have the same scale.' }, ledgerFigure)], ['tab-limits', limitTable], ...(others.length ? [[others.map(l => `fig-circle-${l}`).join(' '), () => `<div class="beside">${others.map(l => circleFigure(l, `fig-circle-${l}`)).join('')}</div>`]] : [])])}</section>` };
 };
 
 PARTS.chain = R => {
   const { results, G, labels, three, pairNames, genome, P, D, isOpen, badge, pairBadges, events, conclusion, voices, sentences, sameOnce, say, speech } = R, steps = conclusion.chain.filter(q => q.id !== 'answer'), last = conclusion.chain.find(q => q.id === 'answer'), t = results.three;
   // The short answer: "brief" of the engine, else the first sentence of "means" for each pair, without the source in brackets
-  const plain = words => words.replace(/ \([^()]*\d{4}[a-z]?\)/g, '').replace(/ \((?:\d[^(),]*), [^()]*\d{4}\)/g, '');
+  const plain = words => String(words).replace(/^Each pair: /, '').replace(/ \([^()]*\d{4}[a-z]?\)/g, '').replace(/ \((?:\d[^(),]*), [^()]*\d{4}\)/g, '');
   // For step 6 ("how certain is each change?") the answer is the sentence about the certainty
   const first = (words, id) => { const list = sentences(plain(words)), sure = id === 'letters' && list.find(t => /certain|[Ee]rrors are/.test(t)); return sure || list.slice(0, /^If /.test(list[0]) ? 2 : 1).join(' '); };
   const joined = list => { const m = new Map(); for (const [to, words] of list) m.set(words, (m.get(words) || []).concat(to || [])); return [...m].map(([words, to]) => [to.length && to.length < pairNames.length ? to : '', words]); };       // the same words for several pairs: one time
-  const short = q => (q.brief ? speech(q.brief) : say(joined(voices(q.means).map(([to, words]) => [to, first(words, q.id)]))));
+  const short = q => (q.brief ? speech(String(q.brief).replace(/^Each pair: /, '')) : say(joined(voices(String(q.means).replace(/^Each pair: /, '')).map(([to, words]) => [to, first(words, q.id)]))));
   // The open point in one or two lines: all of it, or what all pairs share, or the question of each pair
   const open = q => {
     const words = String(q.openBrief || q.open).replace(/^Each pair: /, ''), list = voices(words);

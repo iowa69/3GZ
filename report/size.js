@@ -127,6 +127,12 @@ PARTS.size = R => {
 
   // One panel for each pair, with the same scale: the words of four bases
   const tetraRange = () => once('tetra range', () => { const all = labels.flatMap(l => tetra(l).map(q => q.z)), low = Math.min(...all), high = Math.max(...all), pad = (high - low) * 0.06; return [low - pad, high + pad]; });
+  // The word that each genome uses most, and least, against the number that its composition would give: genomes with the same words one time
+  function extremeWords() {
+    const m = new Map();
+    for (const l of labels) { const z = tetra(l); if (!z || z.some(q => !Number.isFinite(q.z))) return ''; const list = [...z].sort((x, y) => y.z - x.z), key = `${tetraName(list[0].w)} is the most over-used word, and ${tetraName(list[list.length - 1].w)} is the most avoided one.`; m.set(key, (m.get(key) || []).concat(l)); }
+    return [...m].map(([t, ls]) => ` ${ls.map(badge).join('')} ${t}`).join('');
+  }
   function tetraFigure(k) {
     const p = P(k), a = p.first, b = p.second, x = tetra(a), y = tetra(b);
     if (p.tetra === null) return none('We cannot calculate the correlation for these sequences.');
@@ -145,8 +151,7 @@ PARTS.size = R => {
     last = null;
     for (const q of highest) { const yy = Math.max(20, last === null ? Y(q.y) + 4 : Math.max(Y(q.y) + 4, last + 18)); last = yy; s += put(q, X(q.x) - 46, yy, 'end'); }
     s += text(L + side / 2, 6 + side + 36, `z-score in genome ${a}`, 'middle', 'tick') + `<text transform="translate(12 ${6 + side / 2}) rotate(-90)" text-anchor="middle" class="tick">z-score in genome ${b}</text>`;
-    const most = byX[0], least = byX[byX.length - 1];
-    return panel(`correlation ${correlationText(p.tetra)}`, `In genome ${a}, ${most.name} is the most over-used word, and ${least.name} is the most avoided one.`, small(side + 48, `z-scores of the words of four bases in genome ${a} and genome ${b}`, s), 'tetra',
+    return panel(`correlation ${correlationText(p.tetra)}`, '', small(side + 48, `z-scores of the words of four bases in genome ${a} and genome ${b}`, s), 'tetra',
       [['Word', 'Reverse complement', `z-score in ${a}`, `z-score in ${b}`, 'Difference'], byX.map(q => [`<code>${q.name}</code>`, `<code>${q.twin}</code>`, fix(q.x, 2), fix(q.y, 2), fix(q.y - q.x, 2)])]);
   }
 
@@ -172,6 +177,6 @@ PARTS.size = R => {
   return { draw: () => section('size', {
     key: sizeFigure(), table: sizeTable(),
     extra: [['fig-skew', skewFigure], [G.every(g => g.contigs.length === 1) ? 'fig-nx' : 'fig-nx tab-contigs', contigFigure], ['fig-genes', genesFigure],
-      ['fig-tetra', () => together('fig-tetra', { name: 'Words of four bases, for each pair of genomes', side: true, all: true, words: 'Each dot is one word and its reverse complement. All panels have the same scale.' }, tetraFigure)], ['tab-gc', gcTable]],
+      ['fig-tetra', () => together('fig-tetra', { name: 'Words of four bases, for each pair of genomes', side: true, all: true, words: `Each dot is one word and its reverse complement. All panels have the same scale.${extremeWords()}` }, tetraFigure)], ['tab-gc', gcTable]],
     method: how() }) };
 };
