@@ -447,8 +447,6 @@ function createContext(results, detail) {
     s += rows.map((r, i) => (r.tip ? rect(i * w, 10, w, 94, 'transparent', r.tip) : '')).join('');
     return small(142, name, s + ticks.map(([i, t]) => (X(i) > 320 ? text(340, 119, t, 'end', 'tick') : text(Math.max(8, X(i)), 119, t, 'middle', 'tick'))).join('') + text(170, 138, xTitle, 'middle', 'tick'));
   }
-  // A part of a whole for each row. rows = [label, part, all]. rest = the colour of the other part, white if it has no meaning of its own
-  const smallShares = (name, rows, fill, rest = '#fff') => small(rows.length * 30 + 4, name, rows.map(([label, part, all], i) => { const y = i * 30 + 3, w = all ? 150 * part / all : 0; return text(110, y + 16, label, 'end', 'tick') + (all ? rect(118, y, 150, 22, rest, '', `stroke="${COLOR.soft}"`) + rect(118, y, w, 22, fill(i), `${label}: ${pct(part / all, 1)}`) : '') + text(274, y + 16, all ? pct(part / all, 1) : 'none', 'start', 'tick'); }).join(''));
 
   // ----- three genomes -----
   // One sentence for the top of the report. "Odd one out": one genome alone has more than half of the positions.
@@ -472,9 +470,9 @@ function createContext(results, detail) {
     longestGap: () => longestGap(k), pieces: () => pieces(k), clumps: () => clumps(k), changes: () => changes(k), sameProteins: () => sameProteins(k), classes: () => classes(k), changedGenes: () => changedGenes(k), inside: () => inside(k), alone: side => alone(side, k), closed: () => closed(k) });
 
   return { results, detail, G, labels, pairNames, three, genome, seqOf, orfsOf, P, D, isOpen, openPairs, conclusion, badge, pairBadges, who, shortName,
-    once, skew, genes, contigs, tetra, silent, spread, gaps, blocks, indelsOf, partners, masks, trio, families, genesIn, geneNames, gcOf, changes, changedGenes, inside, alone, sameProteins, classes, windowPlace, topWindows, longestGap, snpRate, rateText, gcText,
+    once, skew, genes, contigs, tetra, silent, spread, gaps, blocks, indelsOf, partners, masks, trio, families, genesIn, geneNames, gcOf, changes, changedGenes, inside, alone, sameProteins, classes, windowPlace, topWindows, snpRate, rateText, gcText,
     span, xOf, where, cell, strandSign, across, goTo, goFrom, goMark, clickable, lens, placeTicks, binPlace, effectWords, TYPE_WORDS, zoneWords, amino, cite, farWords, farNote,
     events, search, elsewhere, mobile, pieces, clumps, KINDS, kindFill, density, track, rateTip, highest, poissonRows,
     toggle, explain, table, saveTable, full, figure, noGraph, tableBlock, panel, none, together, forEqual, pairTables, wideTable,
-    LEVEL, TITLE, voices, sentences, sameOnce, say, speech, seenList, stepBox, answers, quiz, later, more, fastaButton, listenFasta, method, download, downloads, section, small, smallBars, smallColumns, smallShares, noTrio, oddOne, facts };
+    voices, sentences, sameOnce, say, speech, answers, later, more, fastaButton, listenFasta, method, download, downloads, section, small, smallBars, smallColumns, noTrio, oddOne, facts };
 }

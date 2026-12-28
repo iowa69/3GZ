@@ -6,7 +6,6 @@ PARTS.letters = R => {
     figure, noGraph, panel, none, together, forEqual, pairTables, wideTable, farNote, downloads, method, section, small } = R;
   const SHADES = ['#F7E3EC', '#E2A9C3', '#B44A7D', '#7A0A45'], noSnp = k => `There is no SNP between ${k[0]} and ${k[1]}.`, tag = k => (three ? k : '');
   const FEW = { kinds: 100, codon: 50, indels: 50 };        // below these numbers chance alone changes the parts a lot (our choice)
-  const withSnps = openPairs.filter(k => P(k).snps);
   const headOf = names => [...names].flat(), percent = (n, all, digits = 1) => (all ? `${pct(n / all, digits)} (${num(n)})` : 'none');
 
   // ----- the key graph: the table "base in one genome, base in the other genome", one for each pair. The colour compares with chance, so all panels have one scale -----

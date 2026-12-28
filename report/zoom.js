@@ -42,7 +42,6 @@ PARTS.landscape = R => {
   const GAP = -1, OFF = -2;                                                                              // no base inside a block, no partner at all
   // The genome that alone has more than half of the positions where the three genomes do not agree: the most distant one. The same rule as in the engine.
   const distant = (() => { const t = results.three; if (!t) return ''; const all = t.oddA + t.oddB + t.oddC + t.allDiffer; return labels.find(l => 2 * t['odd' + l] > all) || ''; })();
-  const distantTo = distant ? labels.filter(l => l !== distant) : [];
 
   // ----- the base line and its columns -----
   const lineOf = ref => once('line ' + ref, () => {

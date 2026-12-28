@@ -89,18 +89,6 @@ function groupChart({ groups, width = 1000, height = 316, xTitle, yTitle, label,
   return svg(width, height, label, s);
 }
 
-// Horizontal bars with the number printed at the end. show = own text for the number, if it is not a plain count.
-function rowChart({ items, width = 1000, rowHeight = 44, labelWidth = 250, valueWidth = 190, label, total, show }) {
-  const max = Math.max(show ? 1e-9 : 1, ...items.map(d => d.value)), room = width - labelWidth - valueWidth;
-  let s = '';
-  items.forEach((d, i) => {
-    const y = i * rowHeight + 6, w = room * d.value / max;
-    s += text(labelWidth - 12, y + 21, d.label, 'end', 'value') + rect(labelWidth, y, d.value ? Math.max(2, w) : 0, rowHeight - 14, d.fill || COLOR.diff, d.tip);
-    s += text(labelWidth + (d.value ? Math.max(2, w) : 0) + 10, y + 21, show ? show(d) : num(d.value) + (total ? ` (${pct(d.value / total, 1)})` : ''), 'start', 'value');
-  });
-  return svg(width, items.length * rowHeight + 6, label, line(labelWidth, 0, labelWidth, items.length * rowHeight, COLOR.soft, 1.5) + s);
-}
-
 // All pairs of genomes in one graph: a group for each category, and in the group one thin bar for each pair. One scale for all bars.
 // groups = [{ label, note, bars: [{ pair: 'AC', value, words, fill, tip, mark, weak }] }]. pair = '' if there is only one pair.
 // words = the number, in a column on the right. mark = the value that chance alone gives: a dashed line. weak = the number behind this bar is too small to judge: a white bar with a frame.

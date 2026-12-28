@@ -194,9 +194,11 @@ function foundIn(groups, seq) {
       if (++run >= S.k) { if (fh < rh || (fh === rh && fl <= rl)) visit(fh, fl); else visit(rh, rl); }
     }
   };
-  const slot = (h, l) => { let x = Math.imul(l ^ Math.imul(h, 0x9E3779B1), 0x85EBCA6B); x ^= x >>> 15; x = Math.imul(x, 0xC2B2AE35); x = (x ^ x >>> 13) & size - 1; while (state[x] && (hi[x] !== h || lo[x] !== l)) x = x + 1 & size - 1; return x; };
-  for (const q of pieces) words(q.seq, q.start, q.start + q.length, (h, l) => { const x = slot(h, l); state[x] = 1; hi[x] = h; lo[x] = l; });
-  words(seq, 0, seq.length, (h, l) => { const x = slot(h, l); if (state[x] && state[x] <= most) state[x]++; });
+  const hash = (h, l) => { let x = Math.imul(l ^ Math.imul(h, 0x9E3779B1), 0x85EBCA6B); x ^= x >>> 15; x = Math.imul(x, 0xC2B2AE35); return x ^ x >>> 13; };
+  const slot = (h, l, x = hash(h, l) & size - 1) => { while (state[x] && (hi[x] !== h || lo[x] !== l)) x = x + 1 & size - 1; return x; };
+  const maybe = new Uint32Array(1 << 18);                  // one bit for each hash: most words of the genome are not in the pieces, and this small table says so at once
+  for (const q of pieces) words(q.seq, q.start, q.start + q.length, (h, l) => { const y = hash(h, l), x = slot(h, l, y & size - 1); state[x] = 1; hi[x] = h; lo[x] = l; maybe[y >>> 14] |= 1 << (y >>> 9 & 31); });
+  words(seq, 0, seq.length, (h, l) => { const y = hash(h, l); if (!(maybe[y >>> 14] >>> (y >>> 9 & 31) & 1)) return; const x = slot(h, l, y & size - 1); if (state[x] && state[x] <= most) state[x]++; });
   return groups.map(g => g.pieces.map(q => { let n = 0, found = 0; words(q.seq, q.start, q.start + q.length, (h, l) => { n++; if (state[slot(h, l)] > g.times) found++; }); return n ? found / n : null; }));
 }
 
