@@ -80,3 +80,9 @@ The movement shows where a base is in the genome. It is not decoration. It stops
 ## 6. Language and look
 
 Master's students, many with English as a second language: short sentences, correct scientific terms, no idioms. "Explain this" keeps its four parts. Colours: A blue, B orange with stripes, C green with dots, plum = different, grey = the same. Colour is never the only sign. The page must work on a projector, in print, and at a width of 600 pixels.
+
+## 7. Two files with the same name
+
+Assemblies are often called `contigs.fasta`. If two genomes have the same file name, 3GZ shows the nearest folder that differs in front of it, for example `sample1/contigs.fasta`. It shows one folder name, never a longer path: students hand in the report, so it must not show the folders of their computer. If both inputs are the same file, or one folder is not enough to tell them apart, the plain file name stays. The letters A, B and C still tell the genomes apart.
+
+The name is made one time, in the engine (`compareGenomes`), so the window, the messages, the report and the lists agree. Different file names give exactly the same output as before, and names are never part of the result checksum. A folder name comes from the user, so it needs the same escaping as a contig name: test `<b>x</b>`, a name with a tab or a line break, and a name that begins with `=`.
