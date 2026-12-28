@@ -168,9 +168,24 @@ PARTS.landscape = R => {
         }
         close();
       });
+      // the genes inside extra pieces of l: they lie on the extra columns
+      const parts = new Map(); for (const g of out) parts.set(g.i, [...(parts.get(g.i) || []), g]);
+      for (const q of line.rows[l].more.values()) if (q.n >= S.largeEvent) for (const i of genesIn(l, q.o, q.o + q.n)) {
+        const o = orfsOf(l)[i], a = Math.max(o.start, q.o), b = Math.min(o.end, q.o + q.n) - 1, at = x => line.column(q.r) + (q.turn ? q.o + q.n - x : x - q.o + 1), from = Math.min(at(a), at(b)), to = Math.max(at(a), at(b)) + 1;
+        const g = (parts.get(i) || []).find(g => g.from <= to + 1 && g.to >= from - 1);
+        if (g) { g.from = Math.min(g.from, from); g.to = Math.max(g.to, to); } else if (to - from >= 30) add(i, o, from, to, !!o.strand !== !!q.turn);
+      }
     }
     out.sort((x, y) => x.from - y.from);
     return { list: out, at: Float64Array.from(out, g => g.from), longest: out.reduce((n, g) => Math.max(n, g.to - g.from), 0) };
+  });
+  // Long stretches of columns where genome l has no base. A gene that goes over such a hole is drawn with a thin line there
+  const holesOf = (line, l) => once(`holes ${line.ref} ${l}`, () => {
+    const list = [], hole = (from, to) => { if (to - from >= S.largeEvent) list.push({ from, to }); };
+    line.at.forEach((r, i) => { const n = l === line.ref ? 0 : line.rows[l].more.get(r)?.n || 0; hole(line.from[i] + 1 + n, line.from[i] + 1 + line.wide[i]); });
+    if (l !== line.ref) for (const q of line.rows[l].list) if (q.kind === MISSING) hole(line.column(q.r), line.column(q.r + q.n - 1) + 1);
+    list.sort((x, y) => x.from - y.from);
+    return { list, at: Float64Array.from(list, q => q.from), longest: list.reduce((n, q) => Math.max(n, q.to - q.from), 0) };
   });
   const inView = ({ list, at, longest }, u0, u1) => { const out = []; for (let i = upTo(at, u0 - longest - 1); i < list.length && list[i].from < u1; i++) if (list[i].to > u0) out.push(list[i]); return out; };
   const aminoAt = (a, b, c, first) => (a > 3 || b > 3 || c > 3 || a < 0 || b < 0 || c < 0 ? 'X' : first && a !== 1 && b === 3 && c === 2 ? 'M' : CODE[a << 4 | b << 2 | c]);     // ATG, GTG and TTG at the start are read as Met
@@ -391,7 +406,7 @@ PARTS.landscape = R => {
     if (sites.list.length <= 300) for (const q of sites.list) c.fillRect(O(q.from), 20, 1.5, 18);
     else { const n = Math.floor(g.width / 2), size = line.total / n, most = topRate(at.ref); for (let i = 0; i < n; i++) { const v = 1000 * (upTo(sites.at, (i + 1) * size) - upTo(sites.at, i * size)) / size; if (v) { const h = Math.max(1, 18 * Math.min(1, Math.sqrt(v / most))); c.fillRect(g.x0 + 2 * i, 38 - h, 1.6, h); } } }
     c.beginPath(); c.moveTo(xa, 41); c.lineTo(xb, 41); c.lineTo(g.x1, 60); c.lineTo(g.x0, 60); c.closePath(); c.fillStyle = YELLOW; c.fill();
-    box(xa - 1, 17, xb - xa + 2, 24, 'rgba(240,165,0,.3)', 2, AMBER, 2);
+    box(xa - 1, 17, xb - xa + 2, 24, xb - xa > g.width / 3 ? '' : 'rgba(240,165,0,.3)', 2, AMBER, 2);
 
     // the scale: positions of the base line, contig by contig
     c.save(); c.beginPath(); c.rect(g.x0, 58, g.width, H); c.clip();
@@ -402,12 +417,13 @@ PARTS.landscape = R => {
       if (i) { c.fillStyle = COLOR.soft; c.fillRect(from - 1, 62, 1.5, g.foot - 62); }
       if (contigs.length > 1 && X(line.column(q.start + q.length - 1)) - Math.max(from, g.x0) < 130) continue;
       const first = Math.max(0, Math.ceil((p0 - q.start + 1) / every) * every);
-      for (let v = first, n = 0; v <= q.length && n < 40; v += every, n++) { const p = Math.max(1, v), x = X(line.column(q.start + p - 1) + 0.5); if (x > g.x1 - 4) break; c.fillStyle = COLOR.soft; c.fillRect(x - 0.5, 77, 1, 5); say(every >= 100000 ? (v ? bp(v) : '1') : num(p), Math.max(x, g.x0 + 4), 74, { size: 13, fill: COLOR.soft, align: x < g.x0 + 24 ? 'left' : 'center' }); }
+      for (let v = first, n = 0; v <= q.length && n < 40; v += every, n++) { const p = Math.max(1, v), x = X(line.column(q.start + p - 1) + 0.5); if (x > g.x1 - 4) break; c.fillStyle = COLOR.soft; c.fillRect(x - 0.5, 77, 1, 5); say(every >= 100000 ? (v ? bp(v) : '1') : num(p), Math.min(g.x1 - 2, Math.max(x, g.x0 + 4)), 74, { size: 13, fill: COLOR.soft, align: x < g.x0 + 28 ? 'left' : x > g.x1 - 28 ? 'right' : 'center' }); }
     }
     // the chosen place
-    const last = slot(labels[labels.length - 1]), bandTop = g.top - 1, bandHigh = last.genes + last.geneHigh + 3 - bandTop;
+    const bandEnd = l => { const y = slot(l); return Math.max(genes, codons) > 0 ? y.genes + y.geneHigh + 3 : y.body + y.high + 4; };
+    const bands = []; for (const l of near) { const old = bands[bands.length - 1], top = slot(l).y - 1; if (old && labels.indexOf(l) === old.last + 1) { old.end = bandEnd(l); old.last++; } else bands.push({ top, end: bandEnd(l), last: labels.indexOf(l) }); }
     const [ba, bb] = site ? [X(site.from), X(site.to)] : [X(line.column(at.p)), X(line.column(at.p) + 1)], middleOf = (ba + bb) / 2, half = Math.max(4, (bb - ba) / 2 + 1.5);
-    c.fillStyle = YELLOW; c.fillRect(middleOf - half, bandTop, 2 * half, bandHigh);
+    c.fillStyle = YELLOW; for (const q of bands) c.fillRect(middleOf - half, q.top, 2 * half, q.end - q.top);
 
     const from = Math.max(1, Math.floor(u0)), to = Math.min(line.total, Math.ceil(u1)), columns = tiles > 0 ? Array.from({ length: Math.max(0, to - from + 1) }, (_, i) => ({ u: from + i, ...line.base(from + i) })) : [];
     const mainGene = site ? geneOf(line, site) : geneAt(line, at.p), ownGenes = genes > 0 ? inView(genesOn(line, at.ref), u0, u1) : [];
@@ -423,9 +439,10 @@ PARTS.landscape = R => {
       c.fillStyle = COLOR.same; c.globalAlpha = 1 - 0.55 * tiles;
       const bar = (a, b) => { const x = Math.max(g.x0 - 2, X(a)), e = Math.min(g.x1 + 2, X(b)); if (e > x) c.fillRect(x, y.body, Math.max(0.5, e - x), y.high); };
       const thin = (a, b) => { const x = Math.max(g.x0 - 2, X(a)), e = Math.min(g.x1 + 2, X(b)); if (e - x > 1) { c.save(); c.globalAlpha = 1; c.fillStyle = '#fff'; c.fillRect(x, y.body, e - x, y.high); c.fillStyle = COLOR.soft; c.fillRect(x, mid - 0.75, e - x, 1.5); c.restore(); } };
+      // the extra columns of the other genomes: genome l has no base there
+      const empty = () => { for (let i = Math.max(0, upTo(line.from, u0) - 1); i < line.from.length && line.from[i] < u1; i++) { const n = own ? 0 : line.rows[l].more.get(line.at[i])?.n || 0; if ((line.wide[i] - n) * s > 1 && look(line, l, line.at[i]).code >= 0) thin(line.from[i] + 1 + n, line.from[i] + 1 + line.wide[i]); } };
       if (own) {
         for (let i = contigAt(seqOf(l), Math.max(1, p0)); i < contigs.length && X(line.column(contigs[i].start)) < g.x1; i++) bar(line.column(contigs[i].start), line.column(contigs[i].start + contigs[i].length - 1) + 1);
-        for (let i = Math.max(0, upTo(line.from, u0) - 1); i < line.from.length && line.from[i] < u1; i++) thin(line.from[i] + 1, line.from[i] + 1 + line.wide[i]);
       } else {
         const { runs, starts } = line.rows[l], n0 = Math.max(0, upTo(starts, line.base(from).p) - 1);
         for (let i = n0; i < runs.length; i++) {
@@ -436,6 +453,7 @@ PARTS.landscape = R => {
           if (q.turn && (b - a) * s > 26 && tiles < 1) { c.fillStyle = COLOR.soft; type(16, true); c.textAlign = 'center'; for (let x = Math.max(g.x0, X(a)) + 14; x < Math.min(g.x1, X(b)) - 6; x += 46) c.fillText('‹‹', x, mid + 5); c.fillStyle = COLOR.same; }
         }
       }
+      empty();
       c.globalAlpha = 1;
       // every difference of this row in the body
       const mine = sites.marks[l], a = upTo(mine.at, u0 - sites.longest - 1), i0 = upTo(mine.at, u0 - 1), i1 = upTo(mine.at, u1), many1 = i1 - i0, dots = 1 - part(Math.log(many1 + 1), Math.log(220), Math.log(420)), bars = 1 - dots;
@@ -482,7 +500,8 @@ PARTS.landscape = R => {
             c.beginPath(); c.moveTo(left ? x + tip : x, top); c.lineTo(left ? e : e - tip, top); c.lineTo(left ? e - tip : e, top + high / 2); c.lineTo(left ? e : e - tip, top + high); c.lineTo(left ? x + tip : x, top + high); c.lineTo(left ? x : x + tip, top + high / 2); c.closePath();
             c.fillStyle = stop ? COLOR.ink : odd ? '#F8DDE8' : q.k % 2 ? '#DFE5EE' : '#F4F6FA'; c.fill(); c.strokeStyle = odd ? COLOR.diff : COLOR.soft; c.lineWidth = odd ? 2.5 : 1; c.stroke();
             const t = e - x > 92 ? `${v.letters} ${AMINO3[v.aa]}` : e - x > 26 ? AMINO3[v.aa] : e - x > 12 ? v.aa : '';
-            if (t && Math.min(e, g.x1) - Math.max(x, g.x0) > 12 * t.length ** 0.5) say(t, m, y.genes + 16, { size: e - x > 92 ? 15 : 13, bold: true, align: 'center', fill: stop ? '#fff' : odd ? COLOR.diff : COLOR.ink });
+            type(e - x > 92 ? 15 : 13, true);
+            if (t && Math.min(e, g.x1) - Math.max(x, g.x0) >= c.measureText(t).width + (x < g.x0 || e > g.x1 ? 8 : 0)) say(t, m, y.genes + 16, { size: e - x > 92 ? 15 : 13, bold: true, align: 'center', fill: stop ? '#fff' : odd ? COLOR.diff : COLOR.ink });
           }
           c.globalAlpha = 1;
         }
@@ -490,14 +509,22 @@ PARTS.landscape = R => {
       // predicted genes as arrows
       if (genes > 0 && codons < 1) {
         c.globalAlpha = genes * (1 - codons);
+        const holes = inView(holesOf(line, l), u0, u1).filter(q => (q.to - q.from) * s > 3);
         for (const q of inView(genesOn(line, l), u0, u1)) {
           const x = Math.max(g.x0 - 20, X(q.from)), e = Math.min(g.x1 + 20, X(q.to)), high = y.geneHigh - 2, top = y.genes + 1, tip = Math.min(9, (e - x) / 2), chosen = own && q.i === mainGene;
           if (e - x < 1) { c.fillStyle = COLOR.soft; c.fillRect(x, top, 1, high); continue; }
           c.beginPath();
           if (q.left) { c.moveTo(e, top); c.lineTo(e, top + high); c.lineTo(x + tip, top + high); c.lineTo(x, top + high / 2); c.lineTo(x + tip, top); } else { c.moveTo(x, top); c.lineTo(x, top + high); c.lineTo(e - tip, top + high); c.lineTo(e, top + high / 2); c.lineTo(e - tip, top); }
           c.closePath(); c.fillStyle = chosen ? '#FFF3C9' : '#EDF0F5'; c.fill(); c.strokeStyle = chosen ? COLOR.ink : COLOR.soft; c.lineWidth = chosen ? 2 : 1; c.stroke();
+          const empty = holes.filter(k => k.from < q.to && k.to > q.from).map(k => [Math.max(x, X(k.from)), Math.min(e, X(k.to))]);
+          for (let [a, b] of empty) { if (a < x + 1) a -= 1.5; if (b > e - 1) b += 1.5; c.fillStyle = '#fff'; c.fillRect(a, top - 1.5, b - a, high + 3); c.fillStyle = COLOR.soft; c.fillRect(a, top + high / 2 - 0.75, b - a, 1.5); }
+          if (empty.length) continue;
           const room = Math.min(e, g.x1) - Math.max(x, g.x0) - 2 * tip, name = [`protein ${num(q.i + 1)} of ${l}, ${num(q.aa)} amino acids`, `protein ${num(q.i + 1)}`, num(q.i + 1)].find((t, n) => room > [270, 86, 34][n]);
-          if (name) say(name, (Math.max(x, g.x0) + Math.min(e, g.x1)) / 2, top + 15, { size: 13, align: 'center', bold: chosen });
+          if (name) {                                   // beside the yellow band, never under it
+            type(13, chosen);
+            const long = c.measureText(name).width / 2 + 5, a = Math.max(x, g.x0) + tip / 2, b = Math.min(e, g.x1) - tip / 2, clear = half > 30 || Math.abs((a + b) / 2 - middleOf) > long + half, free = (clear ? [[a, b]] : [[a, Math.min(b, middleOf - half)], [Math.max(a, middleOf + half), b]]).map(([m, n]) => [(m + n) / 2, n - m]).filter(q => q[1] > 2 * long).sort((m, n) => n[1] - m[1])[0];
+            if (free) say(name, free[0], top + 15, { size: 13, align: 'center', bold: chosen });
+          }
         }
         c.globalAlpha = 1;
       }
@@ -532,7 +559,7 @@ PARTS.landscape = R => {
       if (!own && tiles === 0) for (const q of inView({ list: site && site.kind >= MISSING ? [site] : [], at: [site?.from ?? 0], longest: sites.longest }, u0, u1)) if ([LOST, DIVERGENT, MISSING].includes(q.kind) && q.seen.some(k => k.l === l) && X(q.to) - X(q.from) > 190) say(`no partner for ${many(q.n, 'base')}`, (Math.max(g.x0, X(q.from)) + Math.min(g.x1, X(q.to))) / 2, mid + 5, { align: 'center', halo: true });
     }
     // the frame of the chosen place, and what the present box of the chain speaks about
-    c.strokeStyle = AMBER; c.lineWidth = 2; c.globalAlpha = 1 - tiles; c.strokeRect(middleOf - half, bandTop, 2 * half, bandHigh);
+    c.strokeStyle = AMBER; c.lineWidth = 2; c.globalAlpha = 1 - tiles; for (const q of bands) c.strokeRect(middleOf - half, q.top, 2 * half, q.end - q.top);
     c.globalAlpha = tiles; c.lineWidth = 3; if (tiles > 0) for (const l of near) { const y = slot(l); c.strokeRect(middleOf - half, y.body - 1.5, 2 * half, y.high + 3); }
     c.globalAlpha = 1;
     if (site && station === 'who') for (const l of site.rows.filter(m => near.includes(m))) { const y = slot(l); c.strokeStyle = COLOR.ink; c.lineWidth = 3; c.strokeRect(g.x0 + 1.5, y.y + 2, g.width - 3, g.row - 6); }
@@ -550,7 +577,7 @@ PARTS.landscape = R => {
     for (const l of labels) { const y = slot(l), b = W < 560 ? 26 : 30; box(2, y.body + y.high / 2 - 15, b, 30, fillFor(c, l, scale), 5); c.lineWidth = 3; type(19, true); c.textAlign = 'center'; c.strokeStyle = 'rgba(0,0,0,.4)'; c.strokeText(l, 2 + b / 2, y.body + y.high / 2 + 7); c.fillStyle = '#fff'; c.fillText(l, 2 + b / 2, y.body + y.high / 2 + 7); }
     // how high are we? the width of the view in words, and a ruler
     const long = round(Math.min(170, g.width * 0.3) / s, false), size = long * s, y = H - 9;
-    say(`${w >= line.total * 0.98 ? 'The whole genome' : HEIGHT_WORDS.find(q => w > q[0])[1]}: ${many(Math.round(Math.min(w, line.total)), 'column')}`.replace(/columns?$/, W < 560 ? 'bases' : 'bases across'), g.x0, y, { size: 15, bold: true });
+    say(w >= line.total * 0.98 ? 'The whole genome' : `${HEIGHT_WORDS.find(q => w > q[0])[1]}: ${many(Math.round(w), 'base')}${W < 560 ? '' : ' across'}`, g.x0, y, { size: 15, bold: true });
     c.fillStyle = COLOR.ink; c.fillRect(g.x1 - size, y - 5, size, 3); c.fillRect(g.x1 - size, y - 11, 2, 15); c.fillRect(g.x1 - 2, y - 11, 2, 15);
     say(`${many(long, 'base')}`, g.x1 - size - 8, y, { size: 15, bold: true, align: 'right' });
     c.restore();
@@ -766,7 +793,7 @@ PARTS.landscape = R => {
     const [button, words] = explain('zoom'), numbers = toggle('The letters as text', 'Close the letters', 'numbers', `<div id="zoom-letters"></div>${saveTable('letters_here')}${fastaButton('place', 'Save this place of all genomes (FASTA)', placeFasta)}`), any = sitesOf(HOME).list.length;
     const step = any ? '<button data-fly="play" class="primary">Play the whole way</button><button data-step="1">Fly to the next difference</button><button data-step="-1">Previous</button>' : '';
     return `<figure class="zoomer" id="fig-zoom"><figcaption>${any ? 'Follow one difference: from the whole genome to one codon' : 'Fly through the genomes: from the whole genome to one codon'}</figcaption>
-      <div class="steps">${step}<button data-fly="up">Back up</button>${any ? '<label>Show <select id="zoom-filter"></select></label>' : ''}<label>Go to position <input id="goto" size="11" autocomplete="off"></label><label>of <select id="goto-genome" aria-label="Genome of the position">${labels.filter(l => others(l).length).map(l => `<option${l === HOME ? ' selected' : ''}>${l}</option>`).join('')}</select></label><button data-goto>Go</button><span id="goto-note" role="status"></span><span id="zoom-count" role="status"></span></div>
+      <div class="steps">${step}<button data-fly="up">Back up</button>${any ? '<label>Show <select id="zoom-filter"></select></label>' : ''}<span class="goto-box"><label>Go to position <input id="goto" size="11" autocomplete="off"></label><label>of <select id="goto-genome" aria-label="Genome of the position">${labels.filter(l => others(l).length).map(l => `<option${l === HOME ? ' selected' : ''}>${l}</option>`).join('')}</select></label><button data-goto>Go</button></span><span id="goto-note" role="status"></span><span id="zoom-count" role="status"></span></div>
       <div id="zoomer"><div class="stage"><canvas tabindex="0" role="img"></canvas></div><div class="altitude"><input type="range" id="height" min="0" max="1000" aria-label="Height: up is the whole genome, down is one codon"><div class="heights"></div></div></div>
       <p class="zoom-key"><span class="key"><i class="dot-full"></i>changes a protein</span><span class="key"><i class="dot-open"></i>does not</span><span class="key"><i class="tri"></i>indel</span><span class="key"><i class="sq"></i>${S.largeEvent} bases or more</span><span class="key"><i style="background:${COLOR.same}"></i>aligned</span><span class="key"><i class="own"></i>extra bases (colour of the genome)</span><span class="key"><i class="empty"></i>no partner</span></p>
       <ol class="way">${STATIONS.map(([id, q], i) => `<li data-station="${id}"><button><span class="number">${i + 1}</span> ${q}</button><div class="answer-of"></div></li>`).join('')}</ol>
@@ -793,13 +820,13 @@ PARTS.landscape = R => {
   }
 
   // ----- the graphs of all pairs: side by side with three genomes, one wide graph for a pair -----
-  const W = three ? 340 : 1000, isFew = k => P(k).snps <= 200, highestOf = list => Math.max(1, ...list.filter(k => !isFew(k)).map(k => highest(density(k, three ? 170 : 500).rate)));
+  const slim = openPairs.length > 1, W = slim ? 340 : 1000, isFew = k => P(k).snps <= 200, highestOf = list => Math.max(1, ...list.filter(k => !isFew(k)).map(k => highest(density(k, slim ? 170 : 500).rate)));
   const densityFigure = () => {
-    const high = highestOf(openPairs), bars = three ? 170 : 500, rowsOf = k => { const xs = []; return [...topWindows(k)].sort((u, v) => u.from - v.from).map(w => { const x = Math.min(W - 11, Math.max(11, xOf(k[0], (w.from + w.to) / 2, W))); let r = 0; while (xs[r] !== undefined && x - xs[r] < 23) r++; xs[r] = x; return { ...w, x, r }; }); };
-    const most = Math.max(0, ...openPairs.filter(k => !isFew(k)).map(k => Math.max(...rowsOf(k).map(m => m.r)) + 1)), above = most * 22 + 8, base = above + (three ? 130 : 170);
-    const ticks = a => (three ? niceTicks(genome(a).length, 3).filter(t => t < genome(a).length * 0.9) : niceTicks(genome(a).length, 8).filter(t => t < genome(a).length * 0.985)).map(t => { const x = xOf(a, t + 1, W); return text(Math.max(1, x), base + 20, t ? bp(t) : '1', t ? 'middle' : 'start', 'tick'); }).join('') + text(W, base + 20, bp(genome(a).length), 'end', 'tick');
-    return together('fig-density', { name: `SNPs per 1,000 aligned bases along the genome: the mean is ${forPairs(k => rateText(snpRate(P(k))), openPairs)}`, key: 'density', side: three,
-      words: `${three ? 'All panels have the same scale. The horizontal axis is the first genome of the pair. ' : ''}The numbers mark the windows with most SNPs. They are in the table "Windows with most SNPs". Click a bar to fly there.` }, k => {
+    const high = highestOf(openPairs), bars = slim ? 170 : 500, rowsOf = k => { const xs = []; return [...topWindows(k)].sort((u, v) => u.from - v.from).map(w => { const x = Math.min(W - 11, Math.max(11, xOf(k[0], (w.from + w.to) / 2, W))); let r = 0; while (xs[r] !== undefined && x - xs[r] < 23) r++; xs[r] = x; return { ...w, x, r }; }); };
+    const most = Math.max(0, ...openPairs.filter(k => !isFew(k)).map(k => Math.max(...rowsOf(k).map(m => m.r)) + 1)), above = most * 22 + 8, base = above + (slim ? 130 : 170);
+    const ticks = a => (slim ? niceTicks(genome(a).length, 3).filter(t => t < genome(a).length * 0.9) : niceTicks(genome(a).length, 8).filter(t => t < genome(a).length * 0.985)).map(t => { const x = xOf(a, t + 1, W); return text(Math.max(1, x), base + 20, t ? bp(t) : '1', t ? 'middle' : 'start', 'tick'); }).join('') + text(W, base + 20, bp(genome(a).length), 'end', 'tick');
+    return together('fig-density', { name: `SNPs per 1,000 aligned bases along the genome: the mean is ${forPairs(k => rateText(snpRate(P(k))), openPairs)}`, key: 'density', side: slim,
+      words: `${slim ? 'All panels have the same scale. The horizontal axis is the first genome of the pair. ' : ''}${openPairs.every(isFew) ? 'Click a line to fly there.' : 'The numbers mark the windows with most SNPs. They are in the table "Windows with most SNPs". Click a bar or a line to fly there.'}` }, k => {
       const p = P(k), a = k[0];
       if (!p.snps) return none(`There is no SNP between ${a} and ${k[1]}. We compared ${num(p.matches)} bases.`);
       if (isFew(k)) {
@@ -823,13 +850,13 @@ PARTS.landscape = R => {
     const all = { count: w.snps.length, head: ['Contig', 'From', 'To', 'SNPs', 'Indels', 'Aligned bases'], rows: () => w.snps.map((n, i) => { const q = windowPlace(k, i), g = seqOf(a), c = g.contigs[contigAt(g, q.from)]; return [c.name, q.from - c.start + 1, q.to - c.start, n, w.indels[i], w.aligned[i]]; }) };
     return { head, all, rows: top.map(q => ({ go: goTo(k, q.from), cells: [q.rank, `${cell(a, q.from)} to ${cell(a, q.to - 1)}`, num(q.snps), num(q.indels), num(q.aligned), identityText(100 - 100 * q.snps / q.aligned), geneNames(genesIn(a, q.from, q.to))] })) };
   });
-  const chart = q => barChart({ ...q, width: W, height: three ? 260 : 300, left: three ? 48 : 74 });
+  const chart = q => barChart({ ...q, width: W, height: slim ? 260 : 300, left: slim ? 48 : 74 });
   function identityFigure(k) {
     const w = P(k).windows, low = 80, bins = Array.from({ length: 41 }, (_, i) => ({ from: low + i * 0.5, value: 0 }));
     let used = 0, perfect = 0;
     w.aligned.forEach((n, i) => { if (n < 500) return; used++; const id = 100 - 100 * w.snps[i] / n; if (w.snps[i] === 0) perfect++; bins[Math.max(0, Math.min(40, Math.floor((id - low) * 2)))].value++; });
     if (!used) return none('No window of 1,000 bases has 500 aligned bases or more.');
-    const name = i => (i === 40 ? '100%' : i === 0 ? 'below 80.5%' : `${bins[i].from}% to ${bins[i].from + 0.5}%`), every = three ? 10 : 4;
+    const name = i => (i === 40 ? '100%' : i === 0 ? 'below 80.5%' : `${bins[i].from}% to ${bins[i].from + 0.5}%`), every = slim ? 10 : 4;
     const items = bins.map((b, i) => ({ value: b.value, label: i % every === 0 ? b.from + '%' : '', fill: i === 40 ? COLOR.same : COLOR.diff, tip: `${many(b.value, 'window')}: ${name(i)}` }));
     return panel(`${num(perfect)} of ${many(used, 'window')} (${pct(perfect / used, 1)}) ${perfect === 1 ? 'has' : 'have'} no SNP${perfect ? ' (grey bar)' : ''}`,
       '', chart({ items, xTitle: 'Identity of the window', yTitle: 'Windows', label: 'Identity of windows' }), 'identity', [['Identity', 'Windows', 'Part of all windows'], bins.map((b, i) => [name(i), num(b.value), pct(b.value / used)]).filter((q, i) => bins[i].value)]);
@@ -838,8 +865,8 @@ PARTS.landscape = R => {
     const s = spread(k), p = P(k);
     if (!s.testable) return none(p.snps ? `There ${p.snps === 1 ? 'is' : 'are'} only ${many(s.total, 'SNP')} in ${many(s.count, 'window')} with 500 aligned bases or more. We need at least 20 SNPs and 20 windows for this test.` : 'There is no SNP. So there is nothing to test.');
     const { rows, none: zero } = poissonRows(k);
-    const every = Math.ceil(rows.length / (three ? 6 : 14)), few = v => (v < 0.05 ? '<0.1' : v < 100 ? fix(v, 1) : num(v));
-    const items = rows.map((r, i) => ({ value: r.value, mark: r.mark, label: r.last ? `${r.first}+` : i % every === 0 && i < rows.length - (three ? 3 : 2) ? String(r.first) : '', fill: COLOR.diff, tip: `${r.name} SNPs: ${many(r.value, 'window')}, ${few(r.mark)} expected by chance` }));
+    const every = Math.ceil(rows.length / (slim ? 6 : 14)), few = v => (v < 0.05 ? '<0.1' : v < 100 ? fix(v, 1) : num(v));
+    const items = rows.map((r, i) => ({ value: r.value, mark: r.mark, label: r.last ? `${r.first}+` : i % every === 0 && i < rows.length - (slim ? 3 : 2) ? String(r.first) : '', fill: COLOR.diff, tip: `${r.name} SNPs: ${many(r.value, 'window')}, ${few(r.mark)} expected by chance` }));
     const verdict = s.index > 1 + s.noise ? 'the SNPs are clustered' : s.index < 1 - s.noise ? 'the SNPs are spread more evenly than by chance' : 'chance alone can explain the pattern';
     return panel(`Index of dispersion ${fix(s.index, 1)}: ${verdict}`, `By chance, ${few(zero)} windows would have no SNP. We see ${num(s.none)}.`,
       chart({ items, xTitle: 'SNPs in a window of 1,000 bases', yTitle: 'Windows', label: 'Windows by number of SNPs, observed and expected' }), 'poisson', [['SNPs in the window', 'Windows observed', 'Windows expected by chance'], rows.map(r => [r.name, num(r.value), few(r.mark)])]);
@@ -851,9 +878,9 @@ PARTS.landscape = R => {
     for (let v = 4; v <= g[g.length - 1]; v = (v - 1) * 2 + 1) edges.push(v);
     const beyond = d => (rate >= 1 ? (d < 1 ? 1 : 0) : power(1 - rate, d));       // part of the distances above d, if chance alone places the SNPs
     edges.forEach((from, i) => { const to = i + 1 < edges.length ? edges[i + 1] - 1 : from < 4 ? from : (from - 1) * 2; rows.push({ from, to, value: g.filter(v => v >= from && v <= to).length, mark: g.length * (beyond(from - 1) - beyond(to)) }); });
-    const near = middle(g), mean = sumOf(g) / g.length, close = rows.slice(0, 5), seenNow = sumOf(close.map(r => r.value)), chance = sumOf(close.map(r => r.mark)), name = r => (r.from === r.to ? String(r.from) : `${num(r.from)}-${num(r.to)}`), every = three ? Math.ceil(rows.length / 5) : rows.length > 14 ? 2 : 1;
-    return panel(`Median distance ${many(near, 'base')}, mean ${num(Math.round(mean))}`, `${num(seenNow)} pairs are ${close[close.length - 1].to} bases apart or closer. By chance it would be ${num(chance)}.`,
-      chart({ items: rows.map((r, i) => ({ value: r.value, mark: r.mark, label: i % every ? '' : num(r.from), fill: COLOR.diff, tip: `${name(r)} bases: ${many(r.value, 'pair')}, ${fix(r.mark, 1)} expected by chance` })), xTitle: three ? 'Distance to the next SNP (bases)' : 'Distance to the next SNP (bases). The number is the start of each group.', yTitle: 'Pairs of neighbouring SNPs', label: 'Distances between neighbouring SNPs' }), 'spacing', [['Distance (bases)', 'Pairs observed', 'Pairs expected by chance'], rows.map(r => [name(r), num(r.value), r.mark < 0.05 ? '<0.1' : fix(r.mark, 1)])]);
+    const near = middle(g), mean = sumOf(g) / g.length, close = rows.slice(0, 5), seenNow = sumOf(close.map(r => r.value)), chance = sumOf(close.map(r => r.mark)), name = r => (r.from === r.to ? String(r.from) : `${num(r.from)}-${num(r.to)}`), every = slim ? Math.ceil(rows.length / 5) : rows.length > 14 ? 2 : 1;
+    return panel(`Median distance ${many(near, 'base')}, mean ${num(Math.round(mean))}`, `${num(seenNow)} pairs are ${close[close.length - 1].to} bases apart or closer. By chance it would be ${chance < 0.1 ? 'fewer than 0.1' : num(chance)}.`,
+      chart({ items: rows.map((r, i) => ({ value: r.value, mark: r.mark, label: i % every ? '' : num(r.from), fill: COLOR.diff, tip: `${name(r)} bases: ${many(r.value, 'pair')}, ${fix(r.mark, 1)} expected by chance` })), xTitle: slim ? 'Distance to the next SNP (bases)' : 'Distance to the next SNP (bases). The number is the start of each group.', yTitle: 'Pairs of neighbouring SNPs', label: 'Distances between neighbouring SNPs' }), 'spacing', [['Distance (bases)', 'Pairs observed', 'Pairs expected by chance'], rows.map(r => [name(r), num(r.value), r.mark < 0.05 ? '<0.1' : fix(r.mark, 1)])]);
   }
   const landscapeTable = () => {
     const row = (name, pair, note, closed) => ({ name, pair, note, closed });
@@ -872,9 +899,9 @@ PARTS.landscape = R => {
 
   return {
     draw: () => section('landscape', { key: zoomFigure(), table: landscapeTable(),
-      extra: openPairs.length ? [['fig-density', densityFigure], ['fig-poisson', () => together('fig-poisson', { name: 'Are the SNPs clustered? Windows by their number of SNPs', side: three, words: `Bars: windows that we see. <span class="key"><i class="ring dark"></i>windows that we expect if chance alone places the SNPs</span>${three ? ' Each panel has its own scale.' : ''}` }, poissonFigure)],
-        ['fig-spacing', () => together('fig-spacing', { name: 'Distance to the next SNP', side: three, words: `Bars: pairs of neighbouring SNPs that we see. <span class="key"><i class="ring dark"></i>expected if chance alone places the SNPs</span>${three ? ' The number is the start of each group. Each panel has its own scale.' : ''}` }, spacingFigure)],
-        ['fig-identity', () => together('fig-identity', { name: 'Identity of the windows of 1,000 bases', side: three, words: `Each bar is the number of windows with this identity. A long tail to the left means that some regions are much more different than others.${three ? ' All panels have the same horizontal axis. Each panel has its own vertical scale.' : ''}` }, identityFigure)], ['tab-windows', windowTables]] : [], method: how() }),
+      extra: openPairs.length ? [['fig-density', densityFigure], ['fig-poisson', () => together('fig-poisson', { name: 'Are the SNPs clustered? Windows by their number of SNPs', side: slim, words: `Bars: windows that we see. <span class="key"><i class="ring dark"></i>windows that we expect if chance alone places the SNPs</span>${slim ? ' Each panel has its own scale.' : ''}` }, poissonFigure)],
+        ['fig-spacing', () => together('fig-spacing', { name: 'Distance to the next SNP', side: slim, words: `Bars: pairs of neighbouring SNPs that we see. <span class="key"><i class="ring dark"></i>expected if chance alone places the SNPs</span>${slim ? ' The number is the start of each group. Each panel has its own scale.' : ''}` }, spacingFigure)],
+        ['fig-identity', () => together('fig-identity', { name: 'Identity of the windows of 1,000 bases', side: slim, words: `Each bar is the number of windows with this identity. A long tail to the left means that some regions are much more different than others.${slim ? ' All panels have the same horizontal axis. Each panel has its own vertical scale.' : ''}` }, identityFigure)], ['tab-windows', windowTables]] : [], method: how() }),
     after: root => {
       box = root.querySelector('#fig-zoom.zoomer'); if (!box) return;
       canvas = box.querySelector('canvas'); listenFasta(box); firstPlace(); at.station = 'what'; listen(); tell();

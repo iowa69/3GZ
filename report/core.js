@@ -171,6 +171,8 @@ function createContext(results, detail) {
   // Why a pair has no graph or number in levels 4 to 6: one sentence.
   const tooFar = k => (P(k).copies ? 'One file contains the same sequence more than once, so 3GZ cannot align the genomes. Please check the file.' : `Only ${pct(P(k).afA, 1)} of genome ${P(k).first} and ${pct(P(k).afB, 1)} of genome ${P(k).second} can be aligned${P(k).alignedIdentity !== null && P(k).alignedIdentity < LIMITS.minAni.value ? `, and the identity of this part is only ${identityText(P(k).alignedIdentity)}` : ''}. A list of SNPs would describe only that small part. It would mislead you. Please read level 7 (proteins).`);
   const farWords = k => tooFar(k).replace(' Please read level 7 (proteins).', '');
+  // Two or more closed pairs share one line, with the badges of all of them
+  const farLine = (id, far) => (far.length ? `<p class="none">${far.map(k => `<span id="${id}-${k}">${pairBadges(k)}</span>`).join(' ')} ${far.length === 1 || far.some(k => P(k).copies) ? [...new Set(far.map(farWords))].join(' ') : 'These genomes are too different to align base by base. A list of SNPs would describe only a very small part. It would mislead you.'}</p>` : '');
   const farNote = k => `<p class="none">${pairBadges(k)} ${farWords(k)}</p>`;
 
   // ----- structural differences of 50 bases or more -----
@@ -299,8 +301,9 @@ function createContext(results, detail) {
     if (!drawn.length) return noGraph(id, name, [...new Set(list.map(([, q]) => q.none))].join('<br>'));
     if (!three && !side) { const q = list[0][1]; return figure(id, q.title, q.words || words, q.body, key || q.key, q.data, { k: list[0][0], ...more, ...q.more }); }
     const [first, shown] = drawn[0], data = drawn.filter(([, q]) => q.data);
+    const near = list.filter(([k]) => all || isOpen(k)), far = farLine(id, all ? [] : pairNames.filter(k => !isOpen(k)));
     const one = ([k, q]) => `<div class="panel" id="${id}-${k}"><p class="panel-title">${pairBadges(k)} ${q.body ? q.title || '' : ''}</p><div>${q.body ? (q.words ? `<p class="words">${q.words}</p>` : '') + q.body : `<p class="none">${q.none}</p>`}</div></div>`;
-    return `<figure id="${id}"><figcaption>${name}</figcaption>${words ? `<p class="words">${words}</p>` : ''}<div class="${side ? 'side' : 'stack'}">${list.map(one).join('')}</div>${under([explain(key || shown.key, { k: first, panels: true, ...more, ...shown.more })]
+    return `<figure id="${id}"><figcaption>${name}</figcaption>${words ? `<p class="words">${words}</p>` : ''}<div class="${side ? 'side' : 'stack'}">${near.map(one).join('')}</div>${far}${under([explain(key || shown.key, { k: first, panels: true, ...more, ...shown.more })]
       .concat(data.length ? [toggle('The exact numbers', 'Close the numbers', 'numbers', data.map(([k, q]) => `<div data-part="${k}"><h4>${pairBadges(k)}</h4>${table(...q.data)}</div>`).join('') + saveTable(id.replace(/^fig-/, '')))] : []))}</figure>`;
   }
   // "98.7% (A and B), 45% (A and C)": one value for each pair, for titles
@@ -312,7 +315,7 @@ function createContext(results, detail) {
     const list = pairNames.map(k => [k, all || isOpen(k) ? make(k) : none(farWords(k))]), short = id.replace(/^tab-/, '');
     const inner = ([k, q]) => (q.none ? `<p class="none">${q.none}</p>` : `${q.words ? `<p class="words">${q.words}</p>` : ''}${table(q.head, q.rows, q.cls)}${saveTable(three ? `${k}_${short}` : short, q.all)}`);
     if (!three) return `<div class="tableblock" id="${id}"><h3>${list[0][1].title || name}</h3>${words ? `<p class="words">${words}</p>` : ''}${inner(list[0])}</div>`;
-    return `<div class="tableblock" id="${id}"><h3>${name}</h3>${words ? `<p class="words">${words}</p>` : ''}${list.map(([k, q]) => `<div class="panel" id="${id}-${k}"><p class="panel-title">${pairBadges(k)} ${q.title || ''}</p>${inner([k, q])}</div>`).join('')}</div>`;
+    return `<div class="tableblock" id="${id}"><h3>${name}</h3>${words ? `<p class="words">${words}</p>` : ''}${list.filter(([k]) => all || isOpen(k)).map(([k, q]) => `<div class="panel" id="${id}-${k}"><p class="panel-title">${pairBadges(k)} ${q.title || ''}</p>${inner([k, q])}</div>`).join('')}${farLine(id, all ? [] : pairNames.filter(k => !isOpen(k)))}</div>`;
   }
   // One table with all genomes and all pairs as columns.
   // rows = [{ group: html }, or { name, note, of(g), pair(p, k), closed: true }]. "closed" = also ask for pairs that are too different to align.
