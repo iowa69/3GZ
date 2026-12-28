@@ -24,7 +24,7 @@ PARTS.answer = R => {
       const x = up ? x1 + 62 : (x1 + x2) / 2 + (three ? 24 : 0), y = up ? (y1 + y2) / 2 : (y1 + y2) / 2 + (!three ? -26 : y1 + y2 < H ? -30 : 34);
       return text(x, y, lines[0], up ? 'start' : 'middle', 'big halo') + (lines[1] ? text(x, y + 20, lines[1], up ? 'start' : 'middle', 'halo') : '');
     });
-    for (const l of labels) { const [x, y] = at[l]; s += `<circle cx="${x}" cy="${y}" r="31" fill="${fillOf(l)}" stroke="#fff" stroke-width="4" data-tip="${esc(`Genome ${l}: ${num(genome(l).length)} bases`)}"/>` + `<text x="${x}" y="${y + 10}" text-anchor="middle" class="node">${l}</text>` + text(x, y + 50, bp(genome(l).length), 'middle', 'tick halo'); }
+    for (const l of labels) { const [x, y] = at[l]; s += `<circle cx="${x}" cy="${y}" r="31" fill="${fillOf(l)}" stroke="#fff" stroke-width="4" data-tip="${esc(`Genome ${l}: ${num(genome(l).length)} bases`)}"/>` + `<text x="${x}" y="${y + 10}" text-anchor="middle" class="node">${l}</text>` + text(x, three && y === 58 ? y - 38 : y + 50, bp(genome(l).length), 'middle', 'tick halo'); }       // the line to the genome below starts under the upper one
     return svg(W, H, `The genomes ${labels.join(', ')} and the number of SNPs between them`, s + words.join(''));
   }
   const LEVEL_OF = { sure: ['Sure', 'the numbers leave no doubt'], likely: ['Likely', ''], open: ['Open', ''] };

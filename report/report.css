@@ -35,7 +35,7 @@ button.primary:hover { background: #2B3446; }
 .rail a:hover { color: var(--ink); }
 
 .page { margin-left: 232px; padding: 0 clamp(18px, 3.4vw, 60px) 90px; }
-.page > section { max-width: 1240px; }
+.page > section { max-width: 1240px; } @media (min-width: 1700px) { .page > section { max-width: 1440px; } }
 .legend { margin: 14px 0; font-size: 15px; } .legend .key { margin-right: 10px; }
 .tools { display: flex; flex-wrap: wrap; gap: 8px; } .tools button { font-size: 15px; padding: 3px 10px; border-width: 1.5px; }
 .key { display: inline-flex; align-items: center; gap: 6px; margin-right: 14px; white-space: nowrap; }
