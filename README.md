@@ -8,18 +8,22 @@
 
 ## Download
 
+**This is a test version.** The first release comes after the review. What was tested: see the [page of this version](https://github.com/iowa69/3GZ/releases/tag/test-1).
+
 | System | File |
 |---|---|
-| Windows 10 and 11 | [3GZ-windows.zip](https://github.com/iowa69/3GZ/releases/latest/download/3GZ-windows.zip) |
-| Mac, Apple Silicon and Intel | [3GZ-mac.zip](https://github.com/iowa69/3GZ/releases/latest/download/3GZ-mac.zip) |
-| Linux | [3GZ-linux.zip](https://github.com/iowa69/3GZ/releases/latest/download/3GZ-linux.zip) |
+| Windows 10 and 11 | [3GZ-windows.zip](https://github.com/iowa69/3GZ/releases/download/test-1/3GZ-windows.zip) |
+| Mac, Apple Silicon and Intel | [3GZ-mac.zip](https://github.com/iowa69/3GZ/releases/download/test-1/3GZ-mac.zip) |
+| Linux | [3GZ-linux.zip](https://github.com/iowa69/3GZ/releases/download/test-1/3GZ-linux.zip) |
 
-1. Unzip the file and double-click `3GZ.html`. It opens in your browser. Nothing is installed, and it works offline.
-2. Click **Open the example**, or choose two or three assemblies (FASTA, `.fna`, also `.gz`).
-3. Add reads (FASTQ) if you have them. They are optional.
-4. Click **Save report**. The report is one HTML file. It opens without 3GZ, and you can hand it in.
+1. Unpack the zip and double-click `3GZ`. It is a program with its own window. Nothing is installed, and it works offline.
+2. Windows and Mac show a warning the first time, because 3GZ has no paid certificate. `READ-ME-FIRST.txt` in the zip shows what to click.
+3. Click **Open the example**, or choose two or three assemblies (FASTA, `.fna`, also `.gz`). Reads (FASTQ) are optional.
+4. Click **Open the report**. The report is one HTML file. It opens without 3GZ, and you can hand it in.
 
-Your files never leave your computer. All zips contain the same program. Only the READ-ME-FIRST text is different.
+Your files never leave your computer.
+
+> The text below and the code in this branch still describe the earlier browser version. The code of the new program is in the branch [`cpp`](https://github.com/iowa69/3GZ/tree/cpp).
 
 ## What the report shows
 
