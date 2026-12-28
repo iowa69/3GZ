@@ -1,7 +1,7 @@
 // proteins.js - level 7: the predicted proteins, their partners, and what the differences do to them.
 PARTS.proteins = R => {
   const { G, labels, three, pairNames, openPairs, genome, seqOf, orfsOf, once, P, D, isOpen, badge, pairBadges, who, inside, alone, changes, changedGenes, sameProteins, silent, xOf, where, cell, strandSign, binPlace, goTo, goFrom, effectWords, TYPE_WORDS, zoneWords, amino, cite,
-    figure, noGraph, panel, none, together, forPairs, forEqual, pairTables, table, saveTable, wideTable, farNote, fastaButton, listenFasta, method, section } = R;
+    figure, noGraph, panel, none, together, forEqual, pairTables, table, saveTable, wideTable, farNote, fastaButton, listenFasta, method, section } = R;
   const tag = k => (three ? k : ''), aaOf = o => (o.end - o.start) / 3 - 1, FEW = 20;     // fewer SNPs or indels in genes cannot show a pattern: the same limit as in the engine (R::fewest)
 
   const named = (name, title) => (three ? title : `${name}: ${title[0].toLowerCase()}${title.slice(1)}`);       // with one pair, the title of the pair is the title of the table
@@ -44,10 +44,10 @@ PARTS.proteins = R => {
   // ----- tables -----
   const proteinTable = () => {
     const row = (name, of, pair, closed = true) => ({ name, of, pair, closed }), all = p => p.snps + p.ins + p.del, e = i => p => num(p.byEffect[i]), both = (p, k, f) => `${f(0)} of ${k[0]}, ${f(1)} of ${k[1]}`;
-    return `<div class="tight">${wideTable('tab-proteins', 'The proteins in numbers', '', [row('Predicted proteins', g => num(g.orfs)), row('Identity (AAI)', undefined, p => (p.aai === null ? 'not available' : identityText(p.aai))), row('Protein pairs (best hits)', undefined, p => num(p.proteinPairs)),
+    return wideTable('tab-proteins', 'The proteins in numbers', '', [row('Predicted proteins', g => num(g.orfs)), row('Identity (AAI)', undefined, p => (p.aai === null ? 'not available' : identityText(p.aai))), row('Protein pairs (best hits)', undefined, p => num(p.proteinPairs)),
       row('Exactly the same', undefined, (p, k) => `${num(sameProteins(k).whole)} (${p.proteinPairs ? pct(sameProteins(k).whole / p.proteinPairs, 1) : '0%'})`), row('Same, but one end differs', undefined, (p, k) => num(sameProteins(k).part)), row('Without a partner', undefined, (p, k) => both(p, k, i => num(alone(i, k).list.length))),
       row('Codons that became a stop', undefined, (p, k) => num(changes(k).stops), false), row('Genes that may be broken', undefined, (p, k) => num(changes(k).brokenGenes), false),
-      row('Differences outside of genes', undefined, p => (all(p) ? `${num(p.byEffect[0])} (${pct(p.byEffect[0] / all(p), 1)})` : '0'), false)])}</div>`;
+      row('Differences outside of genes', undefined, p => (all(p) ? `${num(p.byEffect[0])} (${pct(p.byEffect[0] / all(p), 1)})` : '0'), false)]);
   };
 
   // The same gene in all genomes, linked by the protein pairs: { A: 12, B: 15, C: 9 }
@@ -96,7 +96,7 @@ PARTS.proteins = R => {
   // Where the pairs with low identity and the genes without a partner are
   const trackFigure = () => {
     const low = Math.min(90, Math.floor(Math.min(100, ...pairNames.map(k => D(k).proteins.reduce((m, q) => Math.min(m, q.identity), 100))) / 10) * 10), step = low < 60 ? 20 : low < 80 ? 10 : 5;
-    return together('fig-track', { name: `Proteins without a partner along the first genome of each pair: ${forPairs(k => num(alone(0, k).list.length))}`, all: true, key: 'track', more: { panels: false }, words: 'Each dot is one pair of proteins, and its height is the identity. Each line at the bottom is a gene without a partner.' + (three ? ' The vertical scale is the same for all pairs.' : '') }, k => {
+    return together('fig-track', { name: `Proteins without a partner along the first genome of each pair: ${forEqual(k => num(alone(0, k).list.length))}`, all: true, key: 'track', more: { panels: false }, words: 'Each dot is one pair of proteins, and its height is the identity. Each line at the bottom is a gene without a partner.' + (three ? ' The vertical scale is the same for all pairs.' : '') }, k => {
       const d = D(k), a = k[0], H = three ? 104 : 190;
       if (!d.proteins.length) return none('There is no pair of matching proteins.');
       const orfs = orfsOf(a), centre = o => xOf(a, (o.start + o.end) / 2, 930, 64), Y = v => 10 + H * (1 - (v - low) / (100 - low)), foot = 24 + H, lone = alone(0, k).list;

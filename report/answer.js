@@ -3,7 +3,7 @@
 
 // The parts of the page, in order: [id, name in the navigation, size of the dot]
 const pageParts = R => [['answer', 'The answer', 13], ['all-results', 'All results', 13], ['chain', 'Step by step', 13], ['unsure', 'What is not sure', 13], ['size', '1 Size', 26], ['kmers', '2 Shared k-mers', 23], ['synteny', '3 Synteny', 20], ['landscape', '4 Zoom to one base', 17], ['events', '5 Structural differences', 14], ['letters', '6 SNPs and indels', 10], ['proteins', '7 Proteins', 7],
-  ...(R.G.some(g => g.reads) ? [['reads', 'Reads', 7]] : []), ...(R.three ? [['three', 'Three genomes', 7]] : []), ['why', 'Why do they differ?', 7], ['about', 'Limits and sources', 7]];
+  ...(R.G.some(g => g.reads) ? [['reads', 'Reads', 7]] : []), ...(R.three ? [['three', 'Three genomes', 7]] : []), ['why', R.conclusion.reasons.length ? 'Why do they differ?' : 'No reasons needed', 7], ['about', 'Limits and sources', 7]];
 
 PARTS.answer = R => {
   const { results, G, labels, three, pairNames, genome, P, isOpen, conclusion, speech, badge, shortName, explain } = R;
@@ -39,7 +39,7 @@ PARTS.answer = R => {
 };
 
 PARTS['all-results'] = R => {
-  const { results, G, labels, three, once, pairNames, genome, seqOf, orfsOf, P, D, isOpen, conclusion, badge, pairBadges, masks, skew, events, contigs, gaps, snpRate, rateText, gcText, cell, where, goFrom, cite, figure, noGraph, together, panel, table, saveTable, tableBlock, more } = R;
+  const { results, G, labels, three, once, pairNames, genome, seqOf, orfsOf, P, D, isOpen, conclusion, badge, pairBadges, masks, skew, events, contigs, gaps, changes, sameProteins, snpRate, rateText, gcText, cell, where, goFrom, cite, figure, noGraph, together, panel, table, saveTable, tableBlock, more } = R;
   const none = '<span class="none">not given</span>', t = results.three, reads = G.some(g => g.reads);
   const LEVELS = { size: ['1', 'Level 1: size and composition'], kmers: ['2', 'Level 2: shared k-mers'], synteny: ['3', 'Level 3: synteny'], landscape: ['4', 'Level 4: zoom to one base'], events: ['5', 'Level 5: structural differences'], letters: ['6', 'Level 6: SNPs and indels'], proteins: ['7', 'Level 7: proteins'], reads: ['R', 'Reads'], three: ['T', 'Three genomes together'] };
 
@@ -50,14 +50,14 @@ PARTS['all-results'] = R => {
     ...(t ? [['three', 'Only this genome differs', g => num(t['odd' + g.label]), 'positions', true]] : [])];
   const ofPair = [
     ...(Object.keys(conclusion.pairs).length ? [['landscape', 'In short', (p, k) => esc(conclusion.pairs[k]?.verdict ?? ''), '', true]] : []),
-    ['landscape', 'ANI', p => identityText(p.ani), 'of the aligned part', true, false], ['synteny', 'Aligned part', (p, k) => `<span class="nowrap">${pct(p.afA, 1)} of ${k[0]}</span><br><span class="nowrap">${pct(p.afB, 1)} of ${k[1]}</span>`, '', true], ['landscape', 'SNPs', p => num(p.snps), '', true, false], ['events', 'Pieces of 50 bases or more', (p, k) => num(events(k).length), 'extra, missing or moved', true],
+    ['landscape', 'ANI', p => identityText(p.ani), 'of the aligned part', true, false], ['synteny', 'Aligned part', (p, k) => `<span class="nowrap">${pct(p.afA, 1)} of ${k[0]}</span><br><span class="nowrap">${pct(p.afB, 1)} of ${k[1]}</span>`, '', true], ['landscape', 'SNPs', p => num(p.snps), '', true, false], ['events', 'Pieces of 50 bases or more', (p, k) => num(events(k).length), 'extra, missing or moved', true, false],
     ['size', 'Difference in length', (p, k) => many(Math.abs(genome(k[0]).length - genome(k[1]).length), 'base')], ['size', 'Tetranucleotide correlation', p => correlationText(p.tetra)],
     ['kmers', 'Shared 21-mers', p => num(p.sharedKmers)], ['kmers', 'Jaccard index', p => correlationText(p.jaccard)], ['kmers', 'Identity from 21-mers (Mash)', p => (p.mash === null ? 'not defined' : identityText(p.mashIdentity))],
     ['synteny', 'Blocks', p => num(p.blocks)], ['synteny', 'Inverted, moved', p => `${num(p.inverted)}, ${num(p.moved)}`],
-    ['landscape', 'SNPs per 1,000 aligned bases', p => (p.snps ? rateText(snpRate(p)) : '0'), '', false, false], ['landscape', 'Longest stretch without a difference', (p, k) => (gaps(k).free.length ? many(gaps(k).free.length, 'base') : 'none'), '', false, false],
-    ['events', 'Largest piece', (p, k) => (events(k).length ? many(events(k)[0].length, 'base') : 'none')],
+    ['landscape', 'SNPs per 1,000 aligned bases', p => rateText(snpRate(p)), '', false, false], ['landscape', 'Longest stretch without a difference', (p, k) => (gaps(k).free.length ? many(gaps(k).free.length, 'base') : 'none'), '', false, false],
+    ['events', 'Largest piece', (p, k) => (events(k).length ? many(events(k)[0].length, 'base') : 'none'), '', false, false],
     ['letters', 'Transitions / transversions', p => (p.transversions ? `${fix(p.transitions / p.transversions)} (${num(p.transitions)} / ${num(p.transversions)})` : `${num(p.transitions)} / 0`), '', false, false], ['letters', 'Insertions', p => `${num(p.ins)} (${many(p.insBases, 'base')})`, 'extra bases in the second genome', false, false], ['letters', 'Deletions', p => `${num(p.del)} (${many(p.delBases, 'base')})`, 'extra bases in the first genome', false, false],
-    ['proteins', 'Protein identity (AAI)', p => (p.aai === null ? 'not available' : identityText(p.aai))], ['proteins', 'Protein pairs', p => num(p.proteinPairs)], ['proteins', 'Protein pairs, exactly the same', p => num(p.proteinsIdentical)], ['proteins', 'Changed amino acids', p => num(p.byEffect[2]), 'missense SNPs', false, false], ['proteins', 'New stop codons, frameshifts', p => num(p.byEffect[3] + p.byEffect[6]), '', false, false],
+    ['proteins', 'Protein identity (AAI)', p => (p.aai === null ? 'not available' : identityText(p.aai))], ['proteins', 'Protein pairs', p => num(p.proteinPairs)], ['proteins', 'Protein pairs, exactly the same', (p, k) => num(sameProteins(k).whole)], ['proteins', 'Changed amino acids', p => num(p.byEffect[2]), 'missense SNPs', false, false], ['proteins', 'New stop codons, frameshifts', (p, k) => `${num(changes(k).stops)}, ${num(p.byEffect[6])}`, '', false, false],
     ...(reads ? [['reads', 'Differences that the reads contradict', (p, k) => [...k].filter(l => p.reads?.[l]).map(l => `${num(p.reads[l].contradicted)} (reads of ${l})`).join('<br>') || 'not tested']] : [])];
   const valueOf = (row, k) => (row[5] === false && !isOpen(k) ? none : row[2](P(k), k));
   function mainTable() {
@@ -150,40 +150,48 @@ PARTS['all-results'] = R => {
 };
 
 PARTS.chain = R => {
-  const { results, G, labels, three, pairNames, genome, P, D, isOpen, badge, pairBadges, events, conclusion, voices, sentences, sameOnce, say, speech } = R, steps = conclusion.chain.filter(q => q.id !== 'answer'), last = conclusion.chain.find(q => q.id === 'answer'), t = results.three;
+  const { results, G, labels, three, pairNames, genome, P, D, isOpen, badge, pairBadges, events, sameProteins, conclusion, voices, sentences, sameOnce, say, speech } = R, steps = conclusion.chain.filter(q => q.id !== 'answer'), last = conclusion.chain.find(q => q.id === 'answer'), t = results.three;
   // The short answer: "brief" of the engine, else the first sentence of "means" for each pair, without the source in brackets
   const plain = words => String(words).replace(/^Each pair: /, '').replace(/ \([^()]*\d{4}[a-z]?\)/g, '').replace(/ \((?:\d[^(),]*), [^()]*\d{4}\)/g, '');
-  // For step 6 ("how certain is each change?") the answer is the sentence about the certainty
-  const first = (words, id) => { const list = sentences(plain(words)), sure = id === 'letters' && list.find(t => /certain|[Ee]rrors are/.test(t)); return sure || list.slice(0, /^If /.test(list[0]) ? 2 : 1).join(' '); };
+  // Step 3 asks for the order, and step 6 for the certainty. There the answer is the sentence with this word, also if it stands in "seen".
+  const ASKED = { synteny: /order|another place|identical/, letters: /certain|[Ee]rrors are/ };
+  const first = (words, q, to) => {
+    const list = sentences(plain(words)), seen = q.id === 'synteny' && isOpen(to ? to[0] : pairNames[0]) ? q.seen.filter(s => !to || to.includes(s.who)).flatMap(s => sentences(s.text)) : [];
+    return (ASKED[q.id] && [...list, ...seen].find(t => ASKED[q.id].test(t))) || list.slice(0, /^If /.test(list[0]) ? 2 : 1).join(' ');
+  };
   const joined = list => { const m = new Map(); for (const [to, words] of list) m.set(words, (m.get(words) || []).concat(to || [])); return [...m].map(([words, to]) => [to.length && to.length < pairNames.length ? to : '', words]); };       // the same words for several pairs: one time
-  const short = q => (q.brief ? speech(String(q.brief).replace(/^Each pair: /, '')) : say(joined(voices(String(q.means).replace(/^Each pair: /, '')).map(([to, words]) => [to, first(words, q.id)]))));
+  // A step that was not needed says why. Several such steps one after the other say it one time.
+  const reason = q => sentences(q.because).filter(t => !/^This step is not needed\.$/.test(t)).join(' ');
+  const short = (q, i) => (q.needed === false ? esc(i && steps[i - 1].needed === false && reason(steps[i - 1]) === reason(q) ? 'Not needed, for the same reason.' : `Not needed. ${reason(q)}`) : q.brief ? speech(String(q.brief).replace(/^Each pair: /, ''))
+    : say(joined(voices(String(q.means).replace(/^Each pair: /, '')).map(([to, words]) => [to, first(words, q, to)]))));
   // The open point in one or two lines: all of it, or what all pairs share, or the question of each pair
   const open = q => {
     const words = String(q.openBrief || q.open).replace(/^Each pair: /, ''), list = voices(words);
     if (words.length <= 170) return speech(words);
-    const shared = sameOnce(list).filter(([to]) => !to).map(([, w]) => w).join(' ');
+    const all = sameOnce(list), shared = all.filter(([to]) => !to).map(([, w]) => w).join(' ');
+    if (list.length > 1 && shared && !shared.includes('?') && words.includes('?')) return say(all.filter(([to]) => to));
     return list.length > 1 && shared ? esc(shared) : say(joined(list.map(([to, w]) => [to, sentences(w).find(x => x.endsWith('?')) || sentences(w)[0]])));
   };
   // The most important number of each step, for each genome or pair: { name, cells: [{ to, value, bars: [[part of the full width, fill]] }] }
   const ofG = (f, max) => G.map(g => ({ to: badge(g.label), value: num(f(g)), bars: [[f(g) / Math.max(1, max), g.label]] })), closed = { value: 'not counted', bars: [] };
-  const ofP = f => pairNames.map(k => ({ to: pairBadges(k), ...f(P(k), k) })), count = (f, always) => { const of = k => (always || isOpen(k) ? f(P(k), k) : 0), max = Math.max(1, ...pairNames.map(of)); return ofP((p, k) => (always || isOpen(k) ? { value: num(of(k)), bars: [[of(k) / max]] } : closed)); };
+  const ofP = f => pairNames.map(k => ({ to: pairBadges(k), ...f(P(k), k) })), count = f => { const of = k => (isOpen(k) ? f(P(k), k) : 0), max = Math.max(1, ...pairNames.map(of)); return ofP((p, k) => (isOpen(k) ? { value: num(of(k)), bars: [[of(k) / max]] } : closed)); };
   const hard = k => { const list = D(k).variants.filter(v => v.type === SNP || v.length < S.largeEvent); return [list.filter(v => v.zone & (ZONE.repeat | ZONE.contig_end | ZONE.homopolymer)).length, list.length]; }, part = (n, all) => ({ value: `${num(n)} of ${num(all)}`, bars: [[all ? n / all : 0]] });
   const VALUES = {
     size: () => ['Length in bases', ofG(g => g.length, Math.max(...G.map(g => g.length)))],
     kmers: () => ['Jaccard index of the 21-mers (full bar = 1)', ofP(p => ({ value: correlationText(p.jaccard), bars: [[p.jaccard]] }))],
     synteny: () => ['Aligned part of each genome (full bar = 100%)', ofP((p, k) => ({ value: pct(p.afA, 1) === pct(p.afB, 1) ? `${pct(p.afA, 1)} (both)` : `${pct(p.afA, 1)}, ${pct(p.afB, 1)}`, bars: [[p.afA, k[0]], [p.afB, k[1]]] }))],
     landscape: () => ['SNPs', count(p => p.snps)],
-    events: () => ['Pieces of 50 bases or more', count((p, k) => events(k).length, true)],
+    events: () => ['Pieces of 50 bases or more', count((p, k) => events(k).length)],
     letters: () => ['Small differences in difficult places', ofP((p, k) => (isOpen(k) ? part(...hard(k)) : closed))],
-    proteins: () => ['Protein pairs that are exactly the same', ofP(p => part(p.proteinsIdentical, p.proteinPairs))],
+    proteins: () => ['Protein pairs that are exactly the same', ofP((p, k) => part(sameProteins(k).whole, p.proteinPairs))],
     reads: () => ['Differences that the reads contradict', ofP((p, k) => { const list = [...k].filter(l => p.reads?.[l]).map(l => { const r = p.reads[l]; return [l, r.contradicted, r.supported + r.contradicted + r.mixed + r.unclear]; }); return list.length ? { value: list.map(([l, n, all]) => `${num(n)} of ${num(all)} (${l})`).join(', '), bars: list.map(([l, n, all]) => [all ? n / all : 0, l]) } : { value: 'not tested', bars: [] }; })],
     three: () => ['Positions where only this genome differs', t ? ofG(g => t['odd' + g.label], Math.max(...labels.map(l => t['odd' + l]))) : labels.map(l => ({ to: badge(l), value: 'not counted', bars: [] }))],
   };
   const bar = ([v, l]) => `<i class="bar">${!v ? '' : `<i${l ? ` class="g${l}"` : ''} style="width:${(100 * v).toFixed(2)}%"></i>`}</i>`;
   const values = id => { const [name, cells] = VALUES[id] ? VALUES[id]() : ['', []]; return cells.length ? `<div class="values"><p>${name}</p><ul>${cells.map(c => `<li>${c.to} <b>${c.value}</b>${c.bars.map(bar).join('')}</li>`).join('')}</ul></div>` : ''; };
   return { draw: () => `<section id="chain"><header><h2>Step by step: how we come to this answer</h2><p class="resolution">The open point leads to the next question. Click a step to see all of it.</p></header>
-    <ol class="chain">${steps.map((q, i) => `<li><span class="number">${i + 1}</span><div class="link"><h3><a href="#${esc(q.id)}">${esc(q.question)}</a></h3><div class="brief">${short(q)}</div></div>${values(q.id)}${q.open ? `<div class="open"><b>Still open:</b> <div>${open(q)}</div></div>` : ''}</li>`).join('')}
-    <li class="last"><span class="number">=</span><div class="link"><h3><a href="#why">${esc(conclusion.headline)}</a></h3>${last?.open ? `<div class="open"><b>Still open:</b> <div>${esc(sentences(last.open)[0])} See the possible reasons.</div></div>` : ''}</div></li></ol></section>` };
+    <ol class="chain">${steps.map((q, i) => `<li><span class="number">${i + 1}</span><div class="link"><h3><a href="#${esc(q.id)}">${esc(q.question)}</a></h3><div class="brief">${short(q, i)}</div></div>${q.needed === false ? '' : values(q.id)}${q.open ? `<div class="open"><b>Still open:</b> <div>${open(q)}</div></div>` : ''}</li>`).join('')}
+    <li class="last"><span class="number">=</span><div class="link"><h3><a href="#why">${esc(conclusion.headline)}</a></h3>${last?.open ? `<div class="open"><b>Still open:</b> <div>${esc(sentences(last.open)[0])}${conclusion.reasons.length ? ' See the possible reasons.' : ''}</div></div>` : ''}</div></li></ol></section>` };
 };
 
 PARTS.unsure = R => {

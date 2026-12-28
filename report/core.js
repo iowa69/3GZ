@@ -44,8 +44,8 @@ function createContext(results, detail) {
   const indelsOf = k => once('indels ' + k, () => { const m = new Map(); for (const v of D(k).variants) if (v.type !== SNP) { if (!m.has(v.block)) m.set(v.block, []); m.get(v.block).push(v); } return m; });
   const blocks = k => once('blocks ' + k, () => blockStats(D(k).blocks, indelsOf(k)));
   const masks = (k) => once('masks ' + k, () => alignedMasks(seqOf(k[0]), seqOf(k[1]), detail.pairs[k], indelsOf(k)));
-  // Positions in genome A where only A, only B, only C, or all three differ. The engine counts them where the three alignments agree (Three::sites).
   const partners = k => once('partners ' + k, () => partnersOf([seqOf(k[0]), seqOf(k[1])], D(k), masks(k)));      // [contigs of the first genome, contigs of the second]
+  // Positions in genome A where only A, only B, only C, or all three differ. The engine counts them where the three alignments agree (Three::sites).
   const trio = () => once('trio', () => detail.three ?? privateSites(detail.pairs.AB, detail.pairs.AC, masks('AB').a, masks('AC').a));
   const families = () => once('families', () => (results.proteinGroups ? { A: 0, B: 0, C: 0, AB: 0, AC: 0, BC: 0, ABC: 0, ...results.proteinGroups } : familiesOf(detail.orfs.map(o => o.length), Object.fromEntries(pairNames.map(k => [k, detail.pairs[k].proteins])))));
   // Genes of genome l that overlap [from, to). part = the smallest part of the gene that must be inside.
@@ -121,7 +121,7 @@ function createContext(results, detail) {
   const snpRate = p => 1000 * p.snps / Math.max(1, p.matches + p.snps);            // SNPs for 1,000 aligned bases
   // GC with three decimals, if two would hide the only difference
   const gcDigits = (v => (v && v < 0.1 ? 3 : 2))(Math.max(...G.map(g => g.gc)) - Math.min(...G.map(g => g.gc))), gcText = g => fix(g.gc, gcDigits) + '%';
-  const rateText = v => fix(v, v && v < 0.1 ? 4 : v < 1 ? 3 : 2);
+  const rateText = v => (v ? fix(v, v < 0.1 ? 4 : v < 1 ? 3 : 2) : '0');
 
   // ----- positions -----
   const span = label => seqOf(label).seq.length - 2;
@@ -256,7 +256,6 @@ function createContext(results, detail) {
   const rateTip = (l, rate, what) => i => `${binPlace(l, i, rate.length)}: ${rate[i] === null ? 'not aligned' : fix(rate[i], 1) + what}`;
   const highest = rate => { let m = 1; for (const v of rate) if (v > m) m = v; return m; };
   // Windows in groups by their number of SNPs: seen, and expected by chance
-  // Windows in groups by their number of SNPs: seen, and expected by chance
   const poissonRows = k => once('poisson rows ' + k, () => {
     const s = spread(k), most = Math.max(5, Math.min(s.most, Math.ceil(s.mean + 8 * Math.sqrt(s.mean)))), step = Math.max(1, Math.ceil(most / 30)), limit = step * Math.ceil((most + 1) / step), expected = chanceWindows(s, limit), rows = [];
     for (let k = 0; k <= limit; k += step) {
@@ -306,10 +305,8 @@ function createContext(results, detail) {
     return `<figure id="${id}"><figcaption>${name}</figcaption>${words ? `<p class="words">${words}</p>` : ''}<div class="${side ? 'side' : 'stack'}">${near.map(one).join('')}</div>${far}${under([explain(key || shown.key, { k: first, panels: true, ...more, ...shown.more })]
       .concat(data.length ? [toggle('The exact numbers', 'Close the numbers', 'numbers', data.map(([k, q]) => `<div data-part="${k}"><h4>${pairBadges(k)}</h4>${table(...q.data)}</div>`).join('') + saveTable(id.replace(/^fig-/, '')))] : []))}</figure>`;
   }
-  // "98.7% (A and B), 45% (A and C)": one value for each pair, for titles
-  // The same, but pairs with the same value stand together: "0 (A and B), 76 (A and C, B and C)"
+  // One value for each pair, for titles. Pairs with the same value stand together: "0 (A and B), 76 (A and C, B and C)"
   const forEqual = (f, list = pairNames) => { const m = new Map(); for (const k of list) { const t = String(f(k)); m.set(t, [...(m.get(t) || []), `${k[0]} and ${k[1]}`]); } return [...m].map(([t, ks]) => (three ? `${t} (${ks.join(', ')})` : t)).join(', '); };
-  const forPairs = (f, list = pairNames) => (three ? list.map(k => `${f(k)} (${k[0]} and ${k[1]})`).join(', ') : list.map(f).join(''));
   // One list for each pair, below each other. make(k) returns { title, words, head, rows, all } or none(...).
   function pairTables(id, name, words, make, { all = false } = {}) {
     const list = pairNames.map(k => [k, all || isOpen(k) ? make(k) : none(farWords(k))]), short = id.replace(/^tab-/, '');
@@ -328,7 +325,7 @@ function createContext(results, detail) {
   }
 
   // ----- building blocks: the pattern of a level -----
-  const LEVEL = { size: 1, kmers: 2, synteny: 3, landscape: 4, events: 5, letters: 6, proteins: 7 };
+  const LEVEL = { ...Object.fromEntries(['size', 'kmers', 'synteny', 'landscape', 'events', 'letters', 'proteins'].map((id, i) => [id, `Level ${i + 1} of 7`])), reads: 'The reads', three: 'All three genomes' };
   const TITLE = { size: 'How big are they, and what are they made of?', kmers: 'How much sequence do they share?', synteny: 'Are the same pieces in the same order?', landscape: 'Where are the differences?', events: 'Which larger pieces are extra, missing or moved?', letters: 'Which bases changed, and into what?', proteins: 'What happens to the proteins?', reads: 'Do the reads agree?', three: 'Which genome is the odd one out?' };
   const SEE = {
     size: 'You see: the whole genome. You do not see: any single base.', kmers: 'You see: words of 21 bases. You do not see: where they are.',
@@ -369,8 +366,14 @@ function createContext(results, detail) {
   function stepBox(id) {
     const step = conclusion.chain.find(q => q.id === id);
     if (!step) return '';
-    const part = (name, cls, inner) => (inner ? `<div class="${cls}"><h3>${name}</h3>${inner}</div>` : ''), p = t => (t ? `<p>${speech(t)}</p>` : '');
-    return `<div class="step">${part('Why we ask', 'because', p(step.because))}${part('What we see', 'see-now', seenList(step.seen))}${part('What it means', 'means', p(step.means))}${part('Still open', 'open', p(step.open))}</div>`;
+    // [name, class, text, letters, lines that are not full of text, width without text]
+    const part = (name, cls, t) => { const list = sameOnce(voices(t)); return [name, cls, t && `<p>${speech(t)}</p>`, sumOf(list.map(q => q[1].length + 7 * q[0].length)), list.length * 1.2, 38]; };
+    const parts = [part('Why we ask', 'because', step.because), ['What we see', 'see-now', step.seen.length && seenList(step.seen), sumOf(step.seen.map(q => q.text.length)), step.seen.length * 0.75, 42 + 25 * Math.max(...step.seen.map(q => q.who.length))],
+      part('What it means', 'means', step.means), part('Still open', 'open', step.open)].filter(q => q[2]);
+    // The columns: the smallest number of lines that all texts need if they stand next to each other (a letter is 7.5 units wide, the box 1,040)
+    let columns = [], lines = 2;
+    do columns = parts.map(([, , , letters, badges, edge]) => Math.max(140, edge + letters * 7.5 / Math.max(0.1, ++lines - badges))); while (sumOf(columns) > 1040 && lines < 400);
+    return `<div class="step" style="--columns:${columns.map(v => `${Math.round(v)}fr`).join(' ')}">${parts.map(([name, cls, inner]) => `<div class="${cls}"><h3>${name}</h3>${inner}</div>`).join('')}</div>`;
   }
   // Each question of a level once, with the answers of all pairs. The same answer for all pairs is written one time.
   function answers(id) {
@@ -427,7 +430,7 @@ function createContext(results, detail) {
   const downloads = (kind, words, ok = () => true) => { const list = pairNames.filter(ok); return list.length ? `<p class="downloads">${list.map(k => download(kind, `${words}${three ? ` of ${k[0]} and ${k[1]}` : ''} (TSV)`, k)).join('')}</p>` : ''; };
   // A whole level: key = the one or two important graphs, table = the table of all genomes and pairs, extra = items for "more"
   function section(id, { key = '', table: main = '', extra = [], method: how = '' }) {
-    return `<section id="${id}"><header><p class="level">${LEVEL[id] ? `Level ${LEVEL[id]} of 7 ` : ''}<span class="resolution">${SEE[id]}</span></p><h2>${TITLE[id]}</h2></header>${stepBox(id)}${key}${main}${quiz(answers(id))}${more(id, extra)}${how}</section>`;
+    return `<section id="${id}"><header><p class="level">${LEVEL[id]} <span class="resolution">${SEE[id]}</span></p><h2>${TITLE[id]}</h2></header>${stepBox(id)}${key}${main}${quiz(answers(id))}${more(id, extra)}${how}</section>`;
   }
 
   // ----- small graphs for a narrow column, 340 units wide -----
@@ -472,6 +475,6 @@ function createContext(results, detail) {
     once, skew, genes, contigs, tetra, silent, spread, gaps, blocks, indelsOf, partners, masks, trio, families, genesIn, geneNames, gcOf, changes, changedGenes, inside, alone, sameProteins, classes, windowPlace, topWindows, longestGap, snpRate, rateText, gcText,
     span, xOf, where, cell, strandSign, across, goTo, goFrom, goMark, clickable, lens, placeTicks, binPlace, effectWords, TYPE_WORDS, zoneWords, amino, cite, farWords, farNote,
     events, search, elsewhere, mobile, pieces, clumps, KINDS, kindFill, density, track, rateTip, highest, poissonRows,
-    toggle, explain, table, saveTable, full, figure, noGraph, tableBlock, panel, none, together, forPairs, forEqual, pairTables, wideTable,
+    toggle, explain, table, saveTable, full, figure, noGraph, tableBlock, panel, none, together, forEqual, pairTables, wideTable,
     LEVEL, TITLE, voices, sentences, sameOnce, say, speech, seenList, stepBox, answers, quiz, later, more, fastaButton, listenFasta, method, download, downloads, section, small, smallBars, smallColumns, smallShares, noTrio, oddOne, facts };
 }

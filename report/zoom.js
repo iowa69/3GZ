@@ -35,7 +35,7 @@ function smoothWay(from, to) {
 PARTS.landscape = R => {
   const { results, G, labels, three, pairNames, openPairs, genome, seqOf, orfsOf, P, D, isOpen, badge, pairBadges, once, spread, gaps, events, indelsOf, genesIn, geneNames, windowPlace, topWindows, snpRate, rateText,
     span, xOf, where, cell, strandSign, goTo, goMark, amino, cite, farWords, density, track, rateTip, highest, poissonRows, toggle, saveTable,
-    noGraph, panel, none, together, forPairs, pairTables, wideTable, explain, method, section, fastaButton, listenFasta } = R;
+    noGraph, panel, none, together, forEqual, pairTables, wideTable, explain, method, section, fastaButton, listenFasta } = R;
   const pairOf = (l, m) => (l < m ? l + m : m + l), others = l => labels.filter(m => m !== l && isOpen(pairOf(l, m)));
   const HOME = [...labels].sort((x, y) => others(y).length - others(x).length || (x < y ? -1 : 1))[0];       // the usual base line
   const EXTRA = 1, MISSING = 2, LOST = 3, OWN = 4, DIVERGENT = 5, TURNED = 6, MOVED = 7;                    // kinds of sites; 0 = SNP. EXTRA = another genome has more bases, MISSING = the base line has more bases
@@ -847,7 +847,7 @@ PARTS.landscape = R => {
     const high = highestOf(openPairs), bars = slim ? 170 : 500, rowsOf = k => { const xs = []; return [...topWindows(k)].sort((u, v) => u.from - v.from).map(w => { const x = Math.min(W - 11, Math.max(11, xOf(k[0], (w.from + w.to) / 2, W))); let r = 0; while (xs[r] !== undefined && x - xs[r] < 23) r++; xs[r] = x; return { ...w, x, r }; }); };
     const most = Math.max(0, ...openPairs.filter(k => !isFew(k)).map(k => Math.max(...rowsOf(k).map(m => m.r)) + 1)), above = most * 22 + 8, base = above + (slim ? 130 : 170);
     const ticks = a => (slim ? niceTicks(genome(a).length, 3).filter(t => t < genome(a).length * 0.9) : niceTicks(genome(a).length, 8).filter(t => t < genome(a).length * 0.985)).map(t => { const x = xOf(a, t + 1, W); return text(Math.max(1, x), base + 20, t ? bp(t) : '1', t ? 'middle' : 'start', 'tick'); }).join('') + text(W, base + 20, bp(genome(a).length), 'end', 'tick');
-    return together('fig-density', { name: `SNPs per 1,000 aligned bases along the genome: the mean is ${forPairs(k => (P(k).snps ? rateText(snpRate(P(k))) : '0'), openPairs)}`, key: 'density', side: slim,
+    return together('fig-density', { name: `SNPs per 1,000 aligned bases along the genome: the mean is ${forEqual(k => (P(k).snps ? rateText(snpRate(P(k))) : '0'), openPairs)}`, key: 'density', side: slim,
       words: `${slim ? 'All panels have the same scale. The horizontal axis is the first genome of the pair. ' : ''}${openPairs.every(isFew) ? 'Click a line to fly there.' : 'The numbers mark the windows with most SNPs. They are in the table "Windows with most SNPs". Click a bar or a line to fly there.'}` }, k => {
       const p = P(k), a = k[0];
       if (!p.snps) return none(`There is no SNP between ${a} and ${k[1]}. We compared ${num(p.matches)} bases.`);

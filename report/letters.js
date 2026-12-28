@@ -3,14 +3,14 @@
 // words, a dashed line for chance alone, and a white bar if there are too few SNPs or indels to judge.
 PARTS.letters = R => {
   const { three, pairNames, openPairs, seqOf, P, D, isOpen, pairBadges, changes, classes, snpRate, rateText, where, cell, goTo, effectWords, TYPE_WORDS, zoneWords, amino, cite,
-    figure, noGraph, panel, none, together, forPairs, forEqual, pairTables, wideTable, farNote, downloads, method, section, small } = R;
+    figure, noGraph, panel, none, together, forEqual, pairTables, wideTable, farNote, downloads, method, section, small } = R;
   const SHADES = ['#F7E3EC', '#E2A9C3', '#B44A7D', '#7A0A45'], noSnp = k => `There is no SNP between ${k[0]} and ${k[1]}.`, tag = k => (three ? k : '');
   const FEW = { kinds: 100, codon: 50, indels: 50 };        // below these numbers chance alone changes the parts a lot (our choice)
   const withSnps = openPairs.filter(k => P(k).snps);
   const headOf = names => [...names].flat(), percent = (n, all, digits = 1) => (all ? `${pct(n / all, digits)} (${num(n)})` : 'none');
 
   // ----- the key graph: the table "base in one genome, base in the other genome", one for each pair. The colour compares with chance, so all panels have one scale -----
-  const keyFigure = () => together('fig-matrix', { name: `SNPs by kind of change: ${openPairs.length ? forPairs(k => many(P(k).snps, 'SNP'), openPairs) : 'no pair can be compared'}`, key: 'matrix', side: true,
+  const keyFigure = () => together('fig-matrix', { name: `SNPs by kind of change: ${openPairs.length ? forEqual(k => many(P(k).snps, 'SNP'), openPairs) : 'no pair can be compared'}`, key: 'matrix', side: true,
     words: `Row: base in the first genome. Column: base in the second genome. Thick frame: transition.<br>By chance alone, each of the 12 fields has 8.3% of the SNPs. ${[['below half of this', 0], ['less', 1], ['more', 2], ['twice or more', 3]].map(([t, i]) => `<span class="key"><i style="background:${SHADES[i]};border:1px solid ${COLOR.soft}"></i>${t}</span>`).join('')}` }, k => {
     const p = P(k), size = 66, L = 50, total = p.snps;
     if (!total) return none(`${noSnp(k)} We compared ${num(p.matches)} bases, one by one.`);
@@ -30,9 +30,9 @@ PARTS.letters = R => {
   });
   const lettersTable = () => {
     const row = (name, pair, note) => ({ name, pair, note }), sure = k => D(k).variants.filter(v => !v.zone).length, codon = i => (p, k) => { const c = changes(k).codon; return sumOf(c) ? `${num(c[i])} (${pct(c[i] / sumOf(c), 1)})` : '-'; }, frame = place => (p, k) => { const [keep, shift] = changes(k).frame[place]; return keep + shift ? `${num(keep)} of ${num(keep + shift)} (${pct(keep / (keep + shift), 1)})` : '-'; };
-    return `<div class="tight">${wideTable('tab-letters', 'SNPs and indels in numbers', '', [row('SNPs', p => num(p.snps)), row('SNPs per 1,000 aligned bases', p => rateText(snpRate(p))), row('Transitions (by chance 33.3%)', p => (p.snps ? `${num(p.transitions)} (${pct(p.transitions / p.snps, 1)})` : '0')), row('Transversions', p => (p.snps ? `${num(p.transversions)} (${pct(p.transversions / p.snps, 1)})` : '0')), row('Ts/Tv ratio (by chance 0.50)', p => (p.transversions ? fix(p.transitions / p.transversions) : 'not available')),
+    return wideTable('tab-letters', 'SNPs and indels in numbers', '', [row('SNPs', p => num(p.snps)), row('SNPs per 1,000 aligned bases', p => rateText(snpRate(p))), row('Transitions (by chance 33.3%)', p => (p.snps ? `${num(p.transitions)} (${pct(p.transitions / p.snps, 1)})` : '0')), row('Transversions', p => (p.snps ? `${num(p.transversions)} (${pct(p.transversions / p.snps, 1)})` : '0')), row('Ts/Tv ratio (by chance 0.50)', p => (p.transversions ? fix(p.transitions / p.transversions) : 'not available')),
       row('Insertions', p => `${num(p.ins)} (${many(p.insBases, 'base')})`, 'extra bases in the second genome'), row('Deletions', p => `${num(p.del)} (${many(p.delBases, 'base')})`, 'extra bases in the first genome'),
-      row('SNPs at codon position 1', codon(0)), row('SNPs at codon position 2', codon(1)), row('SNPs at codon position 3', codon(2)), row('In-frame indels, in genes', frame('inside')), row('Same lengths, between genes', frame('outside')), row('Differences without a warning', (p, k) => (D(k).variants.length ? `${num(sure(k))} of ${num(D(k).variants.length)} (${pct(sure(k) / D(k).variants.length, 1)})` : '-'))])}</div>`;
+      row('SNPs at codon position 1', codon(0)), row('SNPs at codon position 2', codon(1)), row('SNPs at codon position 3', codon(2)), row('In-frame indels, in genes', frame('inside')), row('Same lengths, between genes', frame('outside')), row('Differences without a warning', (p, k) => (D(k).variants.length ? `${num(sure(k))} of ${num(D(k).variants.length)} (${pct(sure(k) / D(k).variants.length, 1)})` : '-'))]);
   };
 
   // ----- more -----
@@ -69,7 +69,7 @@ PARTS.letters = R => {
   const indelFigure = () => {
     const N = 30, rows = k => { const q = P(k).indelLengths, long = sign => Object.entries(q).filter(([n]) => n[0] === sign && Number(n.slice(1)) > N).reduce((s, [, v]) => s + v, 0); return Array.from({ length: N + 1 }, (_, i) => (i < N ? { n: i + 1, up: q['+' + (i + 1)] || 0, down: q['-' + (i + 1)] || 0 } : { n: 0, up: long('+'), down: long('-') })); };
     const total = k => P(k).ins + P(k).del, some = openPairs.filter(total), high = Math.max(0.01, ...some.flatMap(k => rows(k).flatMap(q => [q.up, q.down]).map(v => v / total(k))));
-    return together('fig-indels', { name: `Indels by length: ${some.length ? `${forPairs(k => pct((rows(k)[0].up + rows(k)[0].down) / total(k), 1), some)} have one base only` : 'there is no indel'}`, side: true, key: 'indels', more: { panels: false }, words: `The height is the part of all indels of the pair.${openPairs.length > 1 ? ' All panels have the same scale.' : ''} The numbers in the middle are the length in bases. Bold lengths (3, 6, 9 ...) keep the reading frame.` }, k => {
+    return together('fig-indels', { name: `Indels by length: ${some.length ? `${forEqual(k => pct((rows(k)[0].up + rows(k)[0].down) / total(k), 1), some)} have one base only` : 'there is no indel'}`, side: true, key: 'indels', more: { panels: false }, words: `The height is the part of all indels of the pair.${openPairs.length > 1 ? ' All panels have the same scale.' : ''} The numbers in the middle are the length in bases. Bold lengths (3, 6, 9 ...) keep the reading frame.` }, k => {
       const p = P(k), all = total(k), list = rows(k), mid = 118, w = 340 / (N + 1), h = v => (v ? Math.max(1.5, 84 * v / all / high) : 0);
       if (!all) return none('There is no insertion and no deletion.');
       let s = text(0, 14, `Extra bases in ${k[1]}: ${many(p.ins, 'insertion')}`, 'start', 'tick strong') + text(0, 252, `Extra bases in ${k[0]}: ${many(p.del, 'deletion')}`, 'start', 'tick strong');

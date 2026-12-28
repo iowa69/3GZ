@@ -7,8 +7,10 @@ PARTS.size = R => {
   // sum and parts: the key has the letters of all genomes that have the base, for example "A", "AB", "ABC".
   const MID = '#8F9BAE', keyOf = (l, code) => labels.filter((x, i) => x === l || code >> i & 1).join('');
   const shares = l => once('shares ' + l, () => {
-    const masks = labels.map((x, i) => (x === l ? null : [1 << i, R.masks(x < l ? x + l : l + x)[x < l ? 'b' : 'a']])).filter(Boolean), seq = seqOf(l), last = span(l), size = Math.max(1, last / 475), bins = Array.from({ length: Math.ceil(last / size) }, () => new Array(8).fill(0)), sum = new Array(8).fill(0);
-    for (const c of seq.contigs) for (let p = c.start; p < c.start + c.length; p++) { let code = 0; for (const [bit, mask] of masks) if (mask[p]) code |= bit; sum[code]++; bins[Math.min(bins.length - 1, (p - 1) / size | 0)][code]++; }
+    const last = span(l), size = Math.max(1, last / 475), count = Math.ceil(last / size), code = new Uint8Array(last + 2), all = new Float64Array(8 * count);
+    labels.forEach((x, i) => { if (x !== l) { const mask = R.masks(x < l ? x + l : l + x)[x < l ? 'b' : 'a']; for (let p = 1; p <= last; p++) if (mask[p]) code[p] |= 1 << i; } });
+    for (const c of seqOf(l).contigs) for (let p = c.start; p < c.start + c.length; p++) all[8 * Math.min(count - 1, (p - 1) / size | 0) + code[p]]++;
+    const bins = Array.from({ length: count }, (_, i) => Array.from(all.subarray(8 * i, 8 * i + 8))), sum = Array.from({ length: 8 }, (_, j) => sumOf(bins.map(b => b[j])));
     const keys = [...new Set(sum.map((_, code) => keyOf(l, code)))], add = list => { const out = Object.fromEntries(keys.map(key => [key, 0])); list.forEach((n, code) => { if (!(code >> labels.indexOf(l) & 1)) out[keyOf(l, code)] += n; }); return out; };
     return { sum: add(sum), bins: bins.map(add), size };
   });

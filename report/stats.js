@@ -1,7 +1,7 @@
 // stats.js - summaries that the report calculates itself from the sequences and the lists.
 // Each formula is also written in a Method box of the report. Nothing here knows the page.
 
-const sumOf = list => { let s = 0; for (const v of list) s += v; return s; };
+const sumOf = list => { let s = 0; for (let i = 0; i < list.length; i++) s += list[i]; return s; };
 const middle = sorted => { const n = sorted.length; return n ? (sorted[(n - 1) >> 1] + sorted[n >> 1]) / 2 : null; };   // median of a sorted list
 
 // GC skew of the longest contig. The cumulative skew adds 1 for each G and takes away 1 for each C. We also take away
@@ -12,7 +12,7 @@ function skewOf(genome, size) {
   let g = 0, total = 0;
   for (let p = c.start; p < c.start + n; p++) { if (seq[p] === 2) g++; else if (seq[p] === 1) total++; }
   const gc = g + total, slope = g - total;                 // G - C of the whole contig
-  let walk = 0, low = { p: c.start, v: Infinity }, high = { p: c.start, v: -Infinity };
+  let walk = 0, lowV = Infinity, lowP = c.start, highV = -Infinity, highP = c.start;
   for (let from = 0; from < n; from += size) {
     const to = Math.min(n, from + size);
     let up = 0, down = 0;
@@ -20,12 +20,12 @@ function skewOf(genome, size) {
       const x = seq[c.start + i];
       if (x === 2) { walk++; up++; } else if (x === 1) { walk--; down++; }
       const v = walk * n - slope * (i + 1);                // n times the value, so that all numbers are whole
-      if (v < low.v) low = { p: c.start + i, v }; if (v > high.v) high = { p: c.start + i, v };
+      if (v < lowV) { lowV = v; lowP = c.start + i; }
+      if (v > highV) { highV = v; highP = c.start + i; }
     }
     windows.push({ from: c.start + from, to: c.start + to, skew: up + down ? (up - down) / (up + down) : 0, sum: walk - slope * to / n });
   }
-  low.v /= n; high.v /= n;
-  const apart = Math.abs(high.p - low.p) / n, range = high.v - low.v;
+  const low = { p: lowP, v: lowV / n }, high = { p: highP, v: highV / n }, apart = Math.abs(highP - lowP) / n, range = high.v - low.v;
   // If chance alone placed G and C, the range would be about 1.25 x sqrt(G + C) (the range of a random walk that returns to 0).
   return { contig: c, windows, low, high, gc, range, chance: range / (1.2533 * Math.sqrt(gc)), apart: Math.min(apart, 1 - apart),
     long: n >= SKEW.shortest, clear: n >= SKEW.shortest && range >= SKEW.chance * 1.2533 * Math.sqrt(gc) && Math.min(apart, 1 - apart) >= SKEW.apart };

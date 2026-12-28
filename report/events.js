@@ -4,7 +4,7 @@
 // have is in the lists of the pairs AC and BC, but it is one piece, so it is one row here.
 PARTS.events = R => {
   const { G, labels, three, pairNames, P, D, isOpen, badge, pairBadges, who, genome, seqOf, once, where, cell, xOf, span, across, goTo, goFrom, pieces, mobile, KINDS, kindFill, cite,
-    figure, noGraph, panel, none, together, forPairs, forEqual, table, saveTable, wideTable, fastaButton, listenFasta, downloads, method, section, small } = R;
+    figure, noGraph, panel, none, together, forEqual, table, saveTable, wideTable, fastaButton, listenFasta, downloads, method, section, small } = R;
   const nothing = k => `There is no structural difference of 50 bases or more between ${k[0]} and ${k[1]}.`;
   const far = k => P(k).mode === 'proteins' && !P(k).copies, tag = k => (three ? k : ''), otherOf = (k, l) => (k[0] === l ? k[1] : k[0]);
   const isTurned = kind => kind === 'inverted' || kind === 'moved', names = list => listOf([...list].sort());
@@ -82,9 +82,9 @@ PARTS.events = R => {
   const eventTable = () => {
     const row = (name, pair) => ({ name, pair, closed: true }), only = i => (p, k) => size(pieces(k).filter(e => e.kind === `only ${k[i]}`)), of = kind => (p, k) => size(pieces(k).filter(e => e.kind === kind));
     const size = list => (list.length ? `${num(list.length)} (${many(sumOf(list.map(e => e.length)), 'base')})` : '0'), extras = k => pieces(k).filter(e => e.kind.startsWith('only '));
-    return `<div class="tight">${wideTable('tab-pieces', `The structural differences${three ? ' of each pair,' : ''} in numbers`, '', [row('All pieces of 50 bases or more', (p, k) => num(pieces(k).length)), row('Extra in the first genome', only(0)), row('Extra in the second genome', only(1)), row('Divergent (in the first genome)', of('divergent')), row('Inverted', of('inverted')), row('Moved', of('moved')),
+    return wideTable('tab-pieces', `The structural differences${three ? ' of each pair,' : ''} in numbers`, '', [row('All pieces of 50 bases or more', (p, k) => num(pieces(k).length)), row('Extra in the first genome', only(0)), row('Extra in the second genome', only(1)), row('Divergent (in the first genome)', of('divergent')), row('Inverted', of('inverted')), row('Moved', of('moved')),
       row('Largest piece (bases)', (p, k) => (pieces(k).length ? num(pieces(k)[0].length) : '-')), row('Extra pieces that are copies', (p, k) => num(extras(k).filter(e => e.copy).length)), row('Predicted genes in extra pieces', (p, k) => num(sumOf(extras(k).map(e => e.genes)))),
-      row('Extra pieces of 700 to 2,500 bases', (p, k) => num(mobile(k[0], k).all + mobile(k[1], k).all))])}</div>`;
+      row('Extra pieces of 700 to 2,500 bases', (p, k) => num(mobile(k[0], k).all + mobile(k[1], k).all))]);
   };
   const KIND_WORDS = { extra: 'Extra piece', divergent: 'Other DNA', inverted: 'Inverted', moved: 'Moved' }, LACK_WORDS = { extra: 'not in', divergent: 'other DNA in', inverted: 'turned in', moved: 'moved in' };
   const recordsOf = r => Object.entries(r.places).map(([l, q]) => [`${l}_${where(l, q.start).replace(/,/g, '').replace(':', '_')}-${num(q.start + q.length - seqOf(l).contigs[contigAt(seqOf(l), q.start)].start).replace(/,/g, '')} ${wordsOf(r)}, ${q.length} bases`, letters(seqOf(l).seq, q.start, q.start + q.length)]);
@@ -111,7 +111,7 @@ PARTS.events = R => {
   // ----- more -----
   // Bases in the pieces of each kind, for all pairs
   const KIND_NAMES = [['Extra in the', 'first genome'], ['Extra in the', 'second genome'], ['Divergent', ''], ['Inverted', ''], ['Moved', '']];
-  const basesFigure = () => figure('fig-events', `Pieces of 50 bases or more: ${forPairs(k => num(pieces(k).length))}`, 'The length of a bar is the number of bases in all pieces of this kind. Behind it: the number of pieces.',
+  const basesFigure = () => figure('fig-events', `Pieces of 50 bases or more: ${forEqual(k => num(pieces(k).length))}`, 'The length of a bar is the number of bases in all pieces of this kind. Behind it: the number of pieces.',
     pairRows({ label: 'Bases in the pieces of each kind', labelWidth: 118, valueWidth: 118, groups: KIND_NAMES.map(([label, note], i) => ({ label, note, bars: pairNames.map(k => { const kind = KINDS(k)[i], own = pieces(k).filter(e => e.kind === kind), n = sumOf(own.map(e => e.length)); return { pair: tag(k), value: n, words: own.length ? `${bp(n)} in ${num(own.length)}` : 'none', fill: kindFill(kind), weak: kind === 'divergent', tip: `${k[0]} and ${k[1]}, ${kind}: ${many(own.length, 'piece')}, ${many(n, 'base')}` }; }) })) }),
     'kinds', [['Kind', ...pairNames.flatMap(k => [`${pairBadges(k)} pieces`, `${pairBadges(k)} bases`, `${pairBadges(k)} longest`, `${pairBadges(k)} predicted genes`])], KIND_NAMES.map((q, i) => [q.join(' ').trim(), ...pairNames.flatMap(k => { const own = pieces(k).filter(e => e.kind === KINDS(k)[i]); return [num(own.length), num(sumOf(own.map(e => e.length))), own.length ? num(own[0].length) : '-', num(sumOf(own.map(e => e.genes)))]; })])], { panels: false });
   // Do the pieces sit close together? The first genome is cut into as many equal parts as it has pieces, so chance alone would give one piece for each part.
