@@ -37,7 +37,7 @@ add `--engine path/to/3GZ`.
 | `python3 tests/run_tests.py --full` | Whole genomes as well. |
 | `build/3GZ --window-test pictures` | Uses the buttons of the real window, and saves pictures of it. It needs a screen. |
 | `python3 tests/old_and_new.py` | Lists every difference to the old version in JavaScript. For random genomes we know the origin of each base, so it also counts which version pairs more bases correctly. It needs Node.js. |
-| `node tests/report_test.mjs chrome example=report.html` | Opens a report of the example in a real browser, shows every pair, and opens every explanation. Also edge, firefox and safari. It needs Node.js 20 and the driver of the browser. |
+| `node tests/report_test.mjs chrome example=report.html` | Opens a report of the example in a real browser. Checks the order of the parts, the conclusion, the first screen at 1366 x 768, every explanation, every closed box, every link and every saved table. Also edge, firefox and safari. With `--server` the report comes from a small local server and not from the disk. It needs Node.js 20 and the driver of the browser. |
 
 To make your own test genome with known changes:
 

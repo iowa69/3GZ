@@ -27,17 +27,38 @@ Your files never leave your computer.
 
 ## What the report shows
 
-| Level | Question |
-|---|---|
-| 1 | How big are the genomes, and what are they made of? |
-| 2 | How much sequence do they share (k-mers)? |
-| 3 | Are the same pieces in the same order (synteny)? |
-| 4 | Where are the differences? |
-| 5 | Which larger pieces are extra, missing or moved? |
-| 6 | Which bases changed, and into what? |
-| 7 | What happens to the proteins? |
+The report starts with the answer. Then it shows how we come to this answer, step by step. All genomes are always together on the page.
 
-Every graph has an "Explain this" button. Every level shows its method, its settings, its sources and the Linux commands for the same analysis.
+![The first screen: the conclusion, the three genomes with their SNPs, and the table with all results](docs/pictures/answer.png)
+
+These are the answers for the example inside 3GZ: two assemblies of *Bacillus subtilis* 168 (A and B) and one of *B. subtilis* natto (C).
+
+| Level | Question | Answer for the example | You see it in |
+|---|---|---|---|
+| - | Are these genomes the same? | A and B are almost identical. C is a different strain of the same species. | The first screen, and one table with all results |
+| 1 | How big are the genomes, and what are they made of? | 4.11 to 4.22 million bases, with nearly the same GC content (43.5%). | Lengths, contigs, GC content, GC skew |
+| 2 | How much sequence do they share? | A and B share nearly all words of 21 bases. A and C share 68-71% of them. | Shared k-mers, Jaccard index |
+| 3 | Are the same pieces in the same order? | A and B: yes, in one block. A and C: mostly. 14 blocks are inverted or in another place. | Dot plot, map of the blocks |
+| 4 | How many bases are different, and where? | A and B: 24 SNPs (ANI 99.999%). A and C: 46,624 SNPs (ANI 98.71%). | The moving zoom, SNP density |
+| 5 | Which larger pieces are extra, missing or moved? | A and B: none of 50 bases or more. A and C: 270. The longest has 77,435 bases. | Map of all pieces, list with the sequences |
+| 6 | Which bases changed, and how certain is each change? | A and C: most SNPs are transitions. 1.8% of all small changes are in difficult places. | Kinds of SNPs, lengths of indels, difficult places |
+| 7 | What happens to the proteins? | A and C: 72.8% of the SNPs in genes keep the amino acid. By chance it would be about 28%. 302 indels shift the reading frame. | Protein identity, effects, list of the most important genes |
+| - | Which genome is the odd one out? | C. It alone is different at 46,189 of 46,206 positions. | Three genomes: tree, shared pieces |
+| - | Why do they differ? | A and C: single mutations and mobile elements fit well. 3GZ shows the facts for and against each reason, and never calls it a proof. | Table of eight possible reasons |
+
+**Step by step.** Each step answers one question and leaves one open. The open point is the next question.
+
+![The chain of eight steps, from the length of the genomes to the conclusion](docs/pictures/chain.png)
+
+**The zoom.** Click "Play the whole way": the view flies from 4.2 million bases to one codon. Six boxes explain the difference: what, who, where, so what, how sure, and possible why.
+
+![The zoom at one SNP: B has another base, and its protein gets another amino acid](docs/pictures/zoom.png)
+
+**The larger pieces.** One map shows what is extra, replaced, inverted or moved in each genome.
+
+![The map of all pieces of 50 bases or more in the three genomes](docs/pictures/pieces.png)
+
+Every graph has an "Explain this" button: what you see, how to read it, what it means here, and the method. Every level has questions with answers, more graphs, the settings, the sources and the Linux commands for the same analysis. You can save every table.
 
 ## Is it correct?
 

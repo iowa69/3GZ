@@ -76,7 +76,8 @@ target_link_libraries(embed PRIVATE 3gz_rules)
 
 set(PARTS)
 set(PART_FILES)
-foreach(FILE base.js guide.js explain.js charts.js pack.js report.js report.css fonts/OFL.txt fonts/a-400-normal.woff2
+foreach(FILE base.js guide.js explain.js charts.js pack.js stats.js core.js answer.js size.js kmers.js
+             synteny.js zoom.js events.js letters.js proteins.js reads.js three.js why.js about.js report.js report.css fonts/OFL.txt fonts/a-400-normal.woff2
         fonts/a-700-normal.woff2 fonts/m-400.woff2 icon.svg icon.png)
   get_filename_component(NAME ${FILE} NAME)
   list(APPEND PARTS ${NAME}=${CMAKE_CURRENT_SOURCE_DIR}/report/${FILE})
