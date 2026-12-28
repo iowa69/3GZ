@@ -147,6 +147,25 @@ function gapsOf(d) {
   return { gaps: gaps.sort((a, b) => a - b), free };
 }
 
+// Each contig of the two genomes of a pair: how much of it aligns, with which contig of the other genome most, and where there.
+// side 0 = contigs of the first genome. aligned = bases with a partner; there = [first, last] base of the main partner; at = place of the longest block; turned = most bases lie on the other strand.
+function partnersOf(genomes, d, masks) {
+  return genomes.map((genome, side) => {
+    const other = genomes[1 - side], mask = side ? masks.b : masks.a, found = genome.contigs.map(() => new Map());
+    for (const v of d.blocks) {
+      const here = side ? v.forwardB : v.a, there = side ? v.a : v.forwardB, long = side ? v.lengthA : v.lengthB, i = contigAt(genome, here), j = contigAt(other, there), bases = v.matches + v.mismatches;
+      if (!found[i].has(j)) found[i].set(j, { contig: j, bases: 0, minus: 0, from: Infinity, to: 0, long: 0, at: 0 });
+      const q = found[i].get(j); q.bases += bases; if (v.strand) q.minus += bases; q.from = Math.min(q.from, there); q.to = Math.max(q.to, there + long - 1); if (bases > q.long) { q.long = bases; q.at = there; }
+      const all = found[i]; all.blocks = (all.blocks || 0) + 1; all.snps = (all.snps || 0) + v.mismatches;
+    }
+    return genome.contigs.map((c, i) => {
+      let aligned = 0; for (let p = c.start; p < c.start + c.length; p++) if (mask[p]) aligned++;
+      const best = [...found[i].values()].sort((x, y) => y.bases - x.bases || x.contig - y.contig)[0];
+      return { contig: i, length: c.length, aligned, partners: found[i].size, blocks: found[i].blocks || 0, snps: found[i].snps || 0, main: best ? best.contig : null, mainBases: best ? best.bases : 0, there: best ? [best.from, best.to] : null, at: best ? best.at : null, turned: best ? best.minus * 2 > best.bases : false };
+    });
+  });
+}
+
 // Blocks from long to short: how many of them hold 50% and 90% of the aligned bases of the first genome?
 // The length of a block is its number of aligned bases, so deletions inside the block do not count.
 function blockStats(blocks, indels) {

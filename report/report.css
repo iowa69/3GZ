@@ -111,7 +111,7 @@ button.fasta { font-size: 14.5px; padding: 1px 8px; border-width: 1.5px; } .tabl
  #tab-bases td { font-size: 15px; }
 .key i.gA { background: var(--A); } .key i + i { margin-left: -3px; }
 .quiz { background: var(--pale); } .quiz + .extra { margin-top: -10px; } .quiz > div { padding-top: 4px; }
-.downloads { max-width: none; margin: -16px 0 20px; } .downloads.after { margin: 22px 0 -14px; } #tab-partners table { font-size: 15.5px; } #tab-partners th, #tab-partners td { padding-right: 9px; } #tab-partners td:nth-child(8) { min-width: 108px; }
+.downloads { max-width: none; margin: -16px 0 20px; } #tab-partners table { font-size: 15.5px; } #tab-partners th, #tab-partners td { padding-right: 9px; } #tab-partners td:first-child { white-space: nowrap; } #tab-partners td:nth-child(8) { min-width: 108px; }
 .answers .of-pair { display: flex; gap: 12px; margin: 5px 0 0; } .pairs-of { flex: none; } .pairs-of .badge { min-width: 23px; padding: 0 5px; margin-right: 2px; font-size: 15px; } .of-pair > span:last-child { max-width: 82ch; }
 
 /* limits and sources: short texts in two columns */
