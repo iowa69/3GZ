@@ -250,11 +250,12 @@ PARTS.landscape = R => {
     const o = orfsOf(line.ref)[i], c = Math.floor((o.strand ? o.end - 1 - p : p - o.start) / 3) + 1, all = (o.end - o.start) / 3;
     return { c, all, text: `In predicted protein ${num(i + 1)} of ${line.ref} (${o.strand ? 'reverse' : 'forward'} strand), at codon ${num(Math.min(all, Math.max(1, c)))} of ${num(all)}.` };
   }
-  const between = (line, p) => {                         // the predicted genes on both sides of a place
-    const { list } = genesOn(line, line.ref), u = line.column(p), i = upTo(genesOn(line, line.ref).at, u);
-    let left = null; for (let n = i - 1; n >= Math.max(0, i - 6); n--) if (!left || list[n].to > left.to) left = list[n];
-    const right = list[i], say = (g, d) => `protein ${num(g.i + 1)} (${many(Math.max(0, Math.round(d)), 'base')} away${(g.from > u) !== g.left ? ', and it starts here' : ''})`;
-    return [left && say(left, u - left.to), right && say(right, right.from - u - 1)].filter(Boolean);
+  // The predicted genes on both sides of the bases first..last of the base line. The distance counts bases of the base line only, not extra bases of the others
+  const between = (line, first, last = first) => {
+    const { list, at } = genesOn(line, line.ref), g = seqOf(line.ref), home = contigAt(g, last), i = upTo(at, line.column(last)), orf = q => orfsOf(line.ref)[q.i], near = q => q && contigAt(g, orf(q).start) === home;
+    let left = null; for (let n = i - 1; n >= Math.max(0, i - 6); n--) if (near(list[n]) && (!left || list[n].to > left.to)) left = list[n];
+    const right = near(list[i]) ? list[i] : null, say = (q, d, starts) => `protein ${num(q.i + 1)} (${d > 0 ? many(d, 'base') + ' away' : 'directly beside it'}${starts ? ', its start is on this side' : ''})`;
+    return [left && say(left, first - orf(left).end, left.left), right && say(right, orf(right).start - last - 1, !right.left)].filter(Boolean);
   };
   // Who has which codon: [{ who: 'AB', letters, aa }]
   const codonGroups = (line, i, c) => { const out = []; for (const l of rowsNear(line)) { const q = codonOf(line, l, i, c); if (!q) continue; const g = out.find(x => x.letters === q.letters); if (g) g.who += l; else out.push({ who: l, ...q }); } return out; };
@@ -273,7 +274,7 @@ PARTS.landscape = R => {
     if (!s) {
       const cells = near.map(l => [l, look(line, l, at.p)]), i = geneAt(line, at.p), groups = [];
       for (const [l, q] of cells) { const v = q.code >= 0 ? `the base <b>${BASES[q.code]}</b>` : q.code === GAP ? 'no base' : 'no partner'; const g = groups.find(x => x.v === v); if (g) g.who += l; else groups.push({ who: l, v }); }
-      out.what = `${groups.length > 1 ? 'This place has no partner in all genomes.' : 'There is no difference at this base.'} ${groups.map(g => `${badges(g.who)} ${haveHas(g.who)} ${g.v}`).join(', ')}.`;
+      out.what = `${groups.length > 1 ? 'Not all genomes have a base here.' : 'There is no difference at this base.'} ${groups.map(g => `${badges(g.who)} ${haveHas(g.who)} ${g.v}`).join(', ')}.`;
       out.who = groups.length > 1 ? 'We cannot compare all genomes here.' : 'All genomes of the view agree.';
       out.where = `${i >= 0 ? geneText(line, i, at.p).text : 'Between predicted genes.'}<span class="spots">${cells.filter(q => q[1].x !== undefined).map(([l, q]) => `<span>${badge(l)} ${cell(l, q.x)}${q.turn ? ', reverse strand' : ''}</span>`).join('')}</span>`;
       if (i >= 0) { const g = codonGroups(line, i, geneText(line, i, at.p).c - 1); out.so = g.map(q => `${badges(q.who)} <b>${q.letters}</b> = ${AMINO3[q.aa]}`).join(', ') + '.'; } else out.so = 'No predicted protein is here.';
@@ -289,6 +290,14 @@ PARTS.landscape = R => {
     } else if (s.kind === EXTRA || s.kind === MISSING) {
       const has = s.kind === EXTRA ? seenBy : near.filter(l => !seenBy.includes(l) && s.odd), lacks = s.kind === EXTRA ? near.filter(l => !seenBy.includes(l) && s.odd) : seenBy, own = has.length ? has : [ref], none = lacks.length ? lacks : [ref];
       out.what = `An indel of ${bases}. ${badges(own)} ${haveHas(own)} <b>${short(s.kind === EXTRA ? extraLetters(q0) : letters(line.seq, s.r, s.r + Math.min(s.n, 13)))}</b>, ${badges(none)} ${haveHas(none)} no base here.`;
+      // a third genome that agrees with none of the two
+      for (const l of near.filter(l => !own.includes(l) && !none.includes(l))) {
+        const q = s.kind === EXTRA ? line.rows[l].more.get(s.r) : null, cells = s.kind === MISSING && s.n <= 13 ? Array.from({ length: s.n }, (_, n) => look(line, l, s.r + n).code) : [];
+        if (q) out.what += ` ${badge(l)} has <b>${short(extraLetters(q))}</b>.`;
+        else if (look(line, l, s.r).code === OFF) out.what += ` ${badge(l)} has no partner here.`;
+        else if (s.kind === EXTRA) out.what += ` ${badge(l)} has no base here.`;
+        else if (cells.length) out.what += ` ${badge(l)} has <b>${cells.map(v => (v < 0 ? '-' : BASES[v])).join('')}</b>.`;
+      }
     } else if (s.kind === LOST) out.what = `A piece of ${bases} of ${badge(ref)} has no partner in ${badges(seenBy)}.`;
     else if (s.kind === OWN) out.what = `${badge(l0)} has ${bases} here that do not align with ${badge(ref)}.`;
     else if (s.kind === DIVERGENT) out.what = `A piece is too different to align (below ${100 * S.breakIdentity}% identity). It has ${many(q0.k[0] === ref ? q0.e.length : q0.e.partner, 'base')} in ${badge(ref)} and ${many(q0.k[0] === ref ? q0.e.partner : q0.e.length, 'base')} in ${badge(l0)}.`;
@@ -302,7 +311,7 @@ PARTS.landscape = R => {
     // 3 Where
     const spots = `<span class="spots">${near.map(l => `<span>${badge(l)} ${spot(line, l, s)}</span>`).join('')}</span>`, inside = i >= 0 ? geneText(line, i, v0 && v0.codon && q0.k[0] === ref ? s.r : Math.min(Math.max(s.r, orfsOf(ref)[i].start), orfsOf(ref)[i].end - 1)) : null, genes = s.large && s.n > 1 && s.kind !== OWN && s.kind !== EXTRA ? genesIn(ref, s.r, s.r + s.n, 0.5) : [];
     if (inside && !isSnp(s) && v0?.codon && q0.k[0] === ref && v0.effect !== 3) { inside.c = v0.codon; inside.text = inside.text.replace(/at codon [\d,]+/, `at codon ${num(v0.codon)}`); }
-    out.where = `${genes.length ? `It covers ${many(genes.length, 'predicted gene')} of ${ref}.` : inside ? inside.text : (n => (n.length ? `Between predicted genes: ${n.join(', ')}.` : 'Outside of predicted genes.'))(between(line, s.r))}${spots}`;
+    out.where = `${genes.length ? `It covers ${many(genes.length, 'predicted gene')} of ${ref}.` : inside ? inside.text : (n => (n.length ? `${n.length > 1 ? 'Between predicted genes' : 'Next to a predicted gene'}: ${n.join(', ')}.` : 'Outside of predicted genes.'))(s.kind === EXTRA || s.kind === OWN ? between(line, s.r + 1, s.r) : between(line, s.r, s.r + s.n - 1))}${spots}`;
     // 4 So what
     const effect = v0 && q0.k[0] === ref ? v0.effect : null, aas = inside ? inside.all - 1 : 0;
     if (i >= 0 && isSnp(s)) {
@@ -391,7 +400,7 @@ PARTS.landscape = R => {
   // Draws the view { u, w } on a canvas of W x H (CSS pixels). It keeps no state, so the pictures for the printer use it too.
   function paint(c, W, H, { u, w }, scale, station = '') {
     const line = lineOf(at.ref), sites = sitesOf(at.ref), g = geometry(W, H, labels.length), s = g.width / w, u0 = u - w / 2, u1 = u + w / 2, X = v => g.x0 + (v - u0) * s, near = rowsNear(line), site = at.site;
-    const tiles = part(s, 2.5, 6), glyphs = part(s, 7.6, 9.6), codons = part(s, 4.5, 7.5), genes = 1 - part(Math.log(w), Math.log(90000), Math.log(260000)), far = part(Math.log(w), Math.log(60000), Math.log(500000));
+    const tiles = part(s, 2.5, 6), glyphs = part(s, 7.6, 9.6), codons = part(s, 4.5, 7.5), genes = 1 - part(Math.log(w), Math.log(90000), Math.log(260000)), far = part(Math.log(w), Math.log(260000), Math.log(600000));
     const type = (size, bold, font = NEXT) => { c.font = `${bold ? '700 ' : ''}${size}px ${font}`; };
     const say = (t, x, y, { size = 14, bold, fill = COLOR.ink, align = 'left', halo } = {}) => { type(size, bold); c.textAlign = align; if (halo) { c.lineWidth = 4; c.strokeStyle = '#fff'; c.strokeText(t, x, y); } c.fillStyle = fill; c.fillText(t, x, y); };
     const box = (x, y, a, b, fill, r = 0, stroke, thick = 1) => { c.beginPath(); if (r) c.roundRect(x, y, a, b, r); else c.rect(x, y, a, b); if (fill) { c.fillStyle = fill; c.fill(); } if (stroke) { c.strokeStyle = stroke; c.lineWidth = thick; c.stroke(); } };
@@ -510,7 +519,8 @@ PARTS.landscape = R => {
       if (genes > 0 && codons < 1) {
         c.globalAlpha = genes * (1 - codons);
         const holes = inView(holesOf(line, l), u0, u1).filter(q => (q.to - q.from) * s > 3);
-        for (const q of inView(genesOn(line, l), u0, u1)) {
+        const here = inView(genesOn(line, l), u0, u1), main = own ? here.find(q => q.i === mainGene) : null;
+        for (const q of main ? [...here.filter(q => q !== main), main] : here) {          // the gene of the chosen place lies on top
           const x = Math.max(g.x0 - 20, X(q.from)), e = Math.min(g.x1 + 20, X(q.to)), high = y.geneHigh - 2, top = y.genes + 1, tip = Math.min(9, (e - x) / 2), chosen = own && q.i === mainGene;
           if (e - x < 1) { c.fillStyle = COLOR.soft; c.fillRect(x, top, 1, high); continue; }
           c.beginPath();
@@ -522,7 +532,7 @@ PARTS.landscape = R => {
           const room = Math.min(e, g.x1) - Math.max(x, g.x0) - 2 * tip, name = [`protein ${num(q.i + 1)} of ${l}, ${num(q.aa)} amino acids`, `protein ${num(q.i + 1)}`, num(q.i + 1)].find((t, n) => room > [270, 86, 34][n]);
           if (name) {                                   // beside the yellow band, never under it
             type(13, chosen);
-            const long = c.measureText(name).width / 2 + 5, a = Math.max(x, g.x0) + tip / 2, b = Math.min(e, g.x1) - tip / 2, clear = half > 30 || Math.abs((a + b) / 2 - middleOf) > long + half, free = (clear ? [[a, b]] : [[a, Math.min(b, middleOf - half)], [Math.max(a, middleOf + half), b]]).map(([m, n]) => [(m + n) / 2, n - m]).filter(q => q[1] > 2 * long).sort((m, n) => n[1] - m[1])[0];
+            const long = c.measureText(name).width / 2 + 5, under = main && q !== main && q.from < main.to && q.to > main.from, a = Math.max(x, g.x0, under && q.from >= main.from ? X(main.to) + 4 : 0) + tip / 2, b = Math.min(e, g.x1, under && q.from < main.from ? X(main.from) - 4 : W) - tip / 2, clear = half > 30 || Math.abs((a + b) / 2 - middleOf) > long + half, free = (clear ? [[a, b]] : [[a, Math.min(b, middleOf - half)], [Math.max(a, middleOf + half), b]]).map(([m, n]) => [(m + n) / 2, n - m]).filter(q => q[1] > 2 * long).sort((m, n) => n[1] - m[1])[0];
             if (free) say(name, free[0], top + 15, { size: 13, align: 'center', bold: chosen });
           }
         }
@@ -539,7 +549,7 @@ PARTS.landscape = R => {
         c.globalAlpha = 1;
       }
       if (dots > 0) {
-        const show = dots * (1 - part(s, 5, 10)), top = y.y + 7 + (y.marks - 24) * 0.6;
+        const show = dots * (1 - part(s, 2, 3)), top = y.y + 7 + (y.marks - 24) * 0.6;
         if (show > 0) for (let i = i0; i < i1; i++) {
           const q = mine.list[i], x = (X(q.from) + X(q.to)) / 2, on = q === site, r = on ? 6 : 4;
           c.globalAlpha = show; c.strokeStyle = COLOR.diff; c.lineWidth = on ? 2.5 : 1.4; c.beginPath(); c.moveTo(x, base); c.lineTo(x, top + r); c.stroke();
@@ -549,7 +559,7 @@ PARTS.landscape = R => {
         c.globalAlpha = 1;
       }
       // the position of the chosen place in this genome
-      const label1 = part(s, 1.2, 3);
+      const label1 = part(s, 3, 4);                       // the marks above the body are gone before the words come
       if (label1 > 0) {
         c.globalAlpha = label1; type(14, true);
         const q = look(line, l, site ? site.r : at.p), t = `${site ? (site.rows.includes(l) ? 'different' : 'same') + ', ' : ''}${q.x === undefined ? (q.code === GAP ? 'no base' : 'no partner') : where(l, q.x) + (q.turn ? ', reverse strand' : '')}`, room = c.measureText(t).width / 2 + 5, x = Math.max(g.x0 + room, Math.min(g.x1 - room, middleOf));
@@ -577,12 +587,12 @@ PARTS.landscape = R => {
     for (const l of labels) { const y = slot(l), b = W < 560 ? 26 : 30; box(2, y.body + y.high / 2 - 15, b, 30, fillFor(c, l, scale), 5); c.lineWidth = 3; type(19, true); c.textAlign = 'center'; c.strokeStyle = 'rgba(0,0,0,.4)'; c.strokeText(l, 2 + b / 2, y.body + y.high / 2 + 7); c.fillStyle = '#fff'; c.fillText(l, 2 + b / 2, y.body + y.high / 2 + 7); }
     // how high are we? the width of the view in words, and a ruler
     const long = round(Math.min(170, g.width * 0.3) / s, false), size = long * s, y = H - 9;
-    say(w >= line.total * 0.98 ? 'The whole genome' : `${HEIGHT_WORDS.find(q => w > q[0])[1]}: ${many(Math.round(w), 'base')}${W < 560 ? '' : ' across'}`, g.x0, y, { size: 15, bold: true });
+    say(w >= line.total * 0.98 ? 'The whole genome' : `${heightWords(w)}: ${many(Math.round(w), 'base')}${W < 560 ? '' : ' across'}`, g.x0, y, { size: 15, bold: true });
     c.fillStyle = COLOR.ink; c.fillRect(g.x1 - size, y - 5, size, 3); c.fillRect(g.x1 - size, y - 11, 2, 15); c.fillRect(g.x1 - 2, y - 11, 2, 15);
     say(`${many(long, 'base')}`, g.x1 - size - 8, y, { size: 15, bold: true, align: 'right' });
     c.restore();
   }
-  const HEIGHT_WORDS = [[150000, 'A large region'], [8000, 'A region with genes'], [260, 'One gene'], [26, 'Single bases'], [0, 'Codons']];
+  const HEIGHT_WORDS = [[150000, 'A large region'], [8000, 'A region with genes'], [2600, 'A few genes'], [260, 'One gene'], [26, 'Single bases'], [0, 'Codons']], heightWords = w => HEIGHT_WORDS.find(q => w > q[0])[1];
 
   // ----- the figure: canvas, buttons, height slider, chain -----
   let box = null, canvas = null, size = { W: 0, H: 0, scale: 1 }, flight = 0, waiting = 0, due = 0;       // flight = the running animation
@@ -613,6 +623,7 @@ PARTS.landscape = R => {
     Object.assign(at, keepInside(at));
     paint(canvas.getContext('2d'), size.W, size.H, at, size.scale, at.station);
     const slider = $('#height'), v = toSlider(at.w);
+    slider.setAttribute('aria-valuetext', at.w >= widest() * 0.98 ? 'The whole genome' : `${heightWords(at.w)}, ${many(Math.round(at.w), 'base')} across`);
     if (Number(slider.value) !== v) slider.value = v;
     mark();
   }
@@ -655,7 +666,7 @@ PARTS.landscape = R => {
     const line = lineOf(at.ref), words = story(), list = chosenSites(at.ref, at.filter), i = at.site ? list.indexOf(at.site) : -1, name = FILTERS.find(f => f[0] === at.filter)[1];
     for (const [id] of STATIONS) $(`.way li[data-station="${id}"] .answer-of`).innerHTML = words[id];
     $('#zoom-count').textContent = `${label()}. ${!sitesOf(at.ref).list.length ? '' : i >= 0 ? `Number ${num(i + 1)} of ${num(list.length)} (${name}).` : `${many(list.length, 'place')} in the list "${name}".`}${at.ref === HOME ? '' : ` The rows follow genome ${at.ref} now, because genome ${HOME} does not have this DNA.`}`;
-    canvas.setAttribute('aria-label', `Moving view of the genomes ${labels.join(', ')}. ${label()}. The chain and the letters below give the same facts as text. Keys: left and right move, up and down change the height, Enter goes to the nearest difference.`);
+    canvas.setAttribute('aria-label', `Moving view of the genomes ${labels.join(', ')}. ${label()}. The chain and the letters below give the same facts as text. Keys: left and right move, up and down change the height, plus goes closer and minus goes away, Enter goes to the nearest difference.`);
     const options = $('#zoom-filter');
     if (options && options.dataset.ref !== at.ref) { options.dataset.ref = at.ref; options.innerHTML = FILTERS.map(([id, words]) => { const n = chosenSites(at.ref, id).length; return `<option value="${id}"${n ? '' : ' disabled'}${id === at.filter ? ' selected' : ''}>${words} (${num(n)})</option>`; }).join(''); }
     $('#zoom-letters').innerHTML = letterTable(line);
@@ -690,9 +701,10 @@ PARTS.landscape = R => {
     if (fly) goStation(station); else { Object.assign(at, stationView(station)); draw(); }
   }
   // k = "AB": p is a base of genome A. The place moves to the usual base line, if it has a partner there: then all genomes are in rows.
+  // But a difference that only the own base line shows (for example in a repeat, where the alignments do not agree) stays on its own base line.
   R.openPlace = (k, p) => {
-    const l = k[0], home = l !== HOME && isOpen(pairOf(l, HOME)) ? lift(lineOf(HOME), l, Math.round(p)) : null;
-    if (home) show(HOME, home.p); else show(l, p);
+    const l = k[0], q = Math.round(p), home = l !== HOME && isOpen(pairOf(l, HOME)) ? lift(lineOf(HOME), l, q) : null;
+    if (home && (sitesOf(HOME).list.some(s => Math.abs(s.r - home.p) <= 1) || !sitesOf(l).list.some(s => s.r === q))) show(HOME, home.p); else show(l, q);
   };
   R.nextPlace = by => {
     const list = chosenSites(at.ref, at.filter), [a] = extent();
@@ -759,7 +771,7 @@ PARTS.landscape = R => {
     });
     canvas.addEventListener('keydown', event => {
       const k = event.key;
-      if (k === 'ArrowUp' || k === '+' || k === 'PageUp') climb(1); else if (k === 'ArrowDown' || k === '-' || k === 'PageDown') climb(-1);
+      if (k === 'ArrowUp' || k === '-' || k === 'PageUp') climb(1); else if (k === 'ArrowDown' || k === '+' || k === 'PageDown') climb(-1);
       else if (k === 'ArrowLeft' || k === 'ArrowRight') { stop(); at.station = ''; at.u += (k === 'ArrowLeft' ? -1 : 1) * Math.max(1, at.w / 12); redraw(); }
       else if (k === 'Home') { stop(); at.station = ''; flyTo(stationView('top')); } else if (k === 'Enter') { const { list, at: x } = sitesOf(at.ref), i = upTo(x, at.u), s = [list[i - 1], list[i]].filter(Boolean).sort((a, b) => Math.abs(a.from - at.u) - Math.abs(b.from - at.u))[0]; if (s) { select(s); arrive('what'); } } else return;
       event.preventDefault(); event.stopPropagation();
@@ -781,9 +793,13 @@ PARTS.landscape = R => {
   function stills() {
     const W = 760, H = size.H || heightOf(), keep = { ...at }, old = size, out = $('.stills');
     size = { W, H, scale: 2 }; out.innerHTML = '';
-    for (const [name, words] of [['top', 'The whole genome'], ['why', 'The region around the place'], ['where', 'The gene, or the place between two genes'], ['what', 'The bases'], ['so', 'The codon']]) {
-      const q = document.createElement('canvas'); q.width = W * 2; q.height = H * 2;
-      paint(q.getContext('2d'), W, H, keepInside(stationView(name)), 2, name === 'top' ? '' : name);
+    let last = Infinity;
+    for (const name of ['top', 'why', 'where', 'what', 'so']) {
+      const v = keepInside(stationView(name));
+      if (v.w > last / 1.6) continue;                      // a large piece has the same view at some stations
+      last = v.w;
+      const words = v.w >= widest() * 0.98 ? 'The whole genome' : heightWords(v.w), q = document.createElement('canvas'); q.width = W * 2; q.height = H * 2;
+      paint(q.getContext('2d'), W, H, v, 2, name === 'top' ? '' : name);
       const f = document.createElement('div'), p = document.createElement('p'); p.className = 'viewname'; p.textContent = `${words}. ${label()}.`; f.append(p, q); out.append(f);
     }
     size = old; Object.assign(at, keep);
