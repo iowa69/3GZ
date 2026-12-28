@@ -6,8 +6,11 @@
 // EXPECTED is a name in tests/expected.json: "example", "reads" or "mixed". The report must show that checksum.
 // It needs Node.js 20 or newer and the driver of the browser (chromedriver, msedgedriver, geckodriver, safaridriver).
 // It talks to the driver with the WebDriver protocol. It needs no other package.
+// Safari does not open files from the disk while a test controls it ("outside the sandbox"). So Safari gets the report
+// from a small server on this computer, and this test cannot say if Safari opens it from the disk.
 // Exit code 0: all passed. 1: something failed. 3: the browser did not start, so nothing was tested.
 import { spawn } from 'node:child_process';
+import { createServer } from 'node:http';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -59,9 +62,16 @@ async function start() {
   return null;
 }
 
+let server;
+async function addressOf(file) {
+  if (browser !== 'safari') return pathToFileURL(file).href;
+  server ??= await new Promise(ok => { const s = createServer((ask, answer) => { answer.setHeader('content-type', 'text/html; charset=utf-8'); answer.end(readFileSync(reports[Number(ask.url.slice(1))]?.file ?? reports[0].file)); }); s.listen(0, '127.0.0.1', () => ok(s)); });
+  return `http://127.0.0.1:${server.address().port}/${reports.findIndex(r => r.file === file)}`;
+}
+
 async function testReport({ expected: name, file }) {
   const digest = expected[name].digest;
-  await call('POST', `${session}/url`, { url: pathToFileURL(file).href });
+  await call('POST', `${session}/url`, { url: await addressOf(file) });
   // the report draws one part after the other, and marks the parts that still wait
   const drawn = "return !!document.querySelector('#report h1') && !document.querySelector('#report [data-wait]')";
   await until(drawn, 60, `${name}: the report opens`);
@@ -69,7 +79,8 @@ async function testReport({ expected: name, file }) {
     return { place: location.protocol, title: document.title, text, about: document.getElementById('about').innerText,
       graphs: document.querySelectorAll('#report svg, #report canvas').length, tables: document.querySelectorAll('#report table').length,
       loaded: performance.getEntriesByType('resource').map(r => r.name.slice(0, 80)).filter(n => !/^(data|blob):/.test(n)) }`);
-  check(`${name}: opens from the disk`, page.place === 'file:' && page.title.startsWith('3GZ report: '), [page.place, page.title]);
+  if (browser === 'safari') console.log(`NOTE  ${name}: from a local address, not from the disk`);
+  check(`${name}: opens${browser === 'safari' ? '' : ' from the disk'}`, page.place === (browser === 'safari' ? 'http:' : 'file:') && page.title.startsWith('3GZ report: '), [page.place, page.title]);
   check(`${name}: shows the expected checksum`, page.about.includes(digest), page.about.match(/[0-9a-f]{64}/));
   const broken = text => text.match(/3GZ could not draw.{0,200}|.{0,40}(\b(undefined|NaN|null|Infinity)\b|\[object ).{0,40}/);
   check(`${name}: every part is drawn, no broken text`, !broken(page.text), broken(page.text));
@@ -126,7 +137,7 @@ try {
 } catch (error) { failed++; console.log(`FAIL  ${error.message}${error.cause ? ` (${error.cause.message})` : ''}`); }
 finally {
   if (session) await call('DELETE', session).catch(() => {});
-  clearTimeout(limit); child.kill();
+  clearTimeout(limit); child.kill(); server?.close();
 }
 if (!started && !failed) { console.log(`NOT TESTED  ${browser} did not start on this computer (4 times)`); process.exit(3); }
 console.log(failed ? `${failed} FAILED` : 'All passed.');

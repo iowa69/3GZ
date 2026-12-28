@@ -127,7 +127,11 @@ class WindowTest {
     Fl::handle(FL_DND_DRAG, &window);
     Fl::belowmouse(&window.exampleButton);
     const bool taken = Fl::handle(FL_DND_RELEASE, &window) != 0 && Fl::belowmouse() == &window;
-    std::string text = "file://" + textOf(fs::absolute(file)) + "\r\n";
+#ifdef __linux__
+    std::string text = "file://" + textOf(fs::absolute(file)) + "\r\n";       // Linux sends an address
+#else
+    std::string text = textOf(fs::absolute(file));                           // Windows and macOS send the path
+#endif
     Fl::e_text = text.data();
     Fl::e_length = int(text.size());
     if (taken) window.handle(FL_PASTE);
