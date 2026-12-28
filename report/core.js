@@ -292,16 +292,32 @@ function createContext(results, detail) {
     three: results.three ? `You see: ${num(results.three.core)} bases that are aligned in all three genomes.` : 'You see: the three pairs together.',
   };
   // A text of the engine can speak about several pairs: "A and B: ... A and C, B and C: ...". Each part gets its own line, with badges.
-  function speech(words) {
+  // voices: [[pairs or genomes, text], ...]. sameOnce: sentences that several pairs share are written one time, with all their badges.
+  function voices(words) {
     const out = [];
     for (const row of String(words ?? '').split('\n')) {
       const marks = [...row.matchAll(/(^|[.?!] )([ABC](?: and [ABC])?(?:, [ABC](?: and [ABC])?)*): /g)].map(m => ({ from: m.index + m[1].length, to: m.index + m[0].length, who: m[2].split(', ').map(x => x.replace(' and ', '')) })).filter(m => m.who.every(x => [...x].every(l => labels.includes(l))));
-      if (!marks.length || marks[0].from > 0) out.push(['', row.slice(0, marks[0]?.from)]);
-      marks.forEach((m, i) => out.push([m.who, row.slice(m.to, marks[i + 1]?.from)]));
+      if (!marks.length || marks[0].from > 0) out.push(['', row.slice(0, marks[0]?.from).trim()]);
+      marks.forEach((m, i) => out.push([m.who, row.slice(m.to, marks[i + 1]?.from).trim()]));
     }
-    const some = out.some(q => q[0]);
-    return out.map(([to, t]) => (!some && out.length === 1 ? esc(t.trim()) : `<span class="say${to.length > 1 ? ' many' : ''}">${to ? `<span class="pairs-of">${to.map(x => (x.length === 2 ? pairBadges(x) : badge(x))).join(' ')}</span> ` : ''}<span>${esc(t.trim())}</span></span>`)).join(' ');
+    return out.filter(q => q[1]);
   }
+  const sentences = t => t.split(/(?<=[.?!])(?<!\bal\.) (?=[A-Z0-9])/);
+  function sameOnce(list) {
+    const rest = list.map(([to, t]) => ({ to, s: sentences(t) })), done = [], join = q => done.push([q.to, q.s.join(' ')]);
+    while (rest.length) {
+      const q = rest.shift(); let n = 0, same = 0;
+      while (q.to && rest[n]?.to && rest[n].s[0] === q.s[0]) n++;
+      if (!n) { join(q); continue; }
+      const group = [q, ...rest.splice(0, n)], to = group.flatMap(g => g.to);
+      while (group.every(g => g.s.length > same && g.s[same] === q.s[same])) same++;
+      join({ to: pairNames.every(k => to.includes(k)) ? '' : to, s: q.s.slice(0, same) });
+      rest.unshift(...group.map(g => ({ to: g.to, s: g.s.slice(same) })).filter(g => g.s.length));
+    }
+    return done;
+  }
+  const say = out => (out.length === 1 && !out[0][0] ? esc(out[0][1]) : out.map(([to, t]) => `<span class="say${to.length > 1 ? ' many' : ''}">${to ? `<span class="pairs-of">${to.map(x => (x.length === 2 ? pairBadges(x) : badge(x))).join(' ')}</span> ` : ''}<span>${esc(t)}</span></span>`).join(' '));
+  const speech = words => say(sameOnce(voices(words)));
   const seenList = seen => `<ul class="seen">${seen.map(q => `<li>${who(q.who)} <span>${esc(q.text)}</span></li>`).join('')}</ul>`;
   // The step box: why we ask, what we see, what it means, what is still open. All words come from the engine.
   function stepBox(id) {
@@ -393,5 +409,5 @@ function createContext(results, detail) {
     span, xOf, where, cell, strandSign, across, goTo, goMark, clickable, lens, placeTicks, binPlace, effectWords, TYPE_WORDS, zoneWords, amino, cite, farWords, farNote,
     events, search, elsewhere, mobile, pieces, KINDS, kindFill, density, track, rateTip, highest, poissonRows,
     toggle, explain, table, saveTable, full, figure, noGraph, tableBlock, panel, none, together, forPairs, pairTables, wideTable,
-    LEVEL, TITLE, speech, seenList, stepBox, answers, quiz, later, more, method, download, downloads, section, small, smallBars, smallColumns, smallShares, noTrio, oddOne, facts };
+    LEVEL, TITLE, voices, sentences, sameOnce, say, speech, seenList, stepBox, answers, quiz, later, more, method, download, downloads, section, small, smallBars, smallColumns, smallShares, noTrio, oddOne, facts };
 }

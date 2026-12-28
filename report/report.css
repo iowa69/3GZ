@@ -44,8 +44,8 @@ button.primary:hover { background: #2B3446; }
 .key i.ring.dark { width: 13px; height: 13px; border: 2px solid var(--ink); }
 #goto-note { color: var(--diff); font-weight: 700; }
 
-section { padding: 56px 0 8px; }
-section > header { border-top: 6px solid var(--ink); padding-top: 16px; margin-bottom: 22px; }
+section { padding: 38px 0 8px; }
+section > header { border-top: 6px solid var(--ink); padding-top: 14px; margin-bottom: 18px; }
 .resolution { color: var(--soft); margin-top: 8px; }
 /* the first screen */
 .answer { padding: 14px 0 0; }
