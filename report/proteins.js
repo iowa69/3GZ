@@ -2,7 +2,7 @@
 PARTS.proteins = R => {
   const { G, labels, three, pairNames, openPairs, genome, seqOf, orfsOf, once, P, D, isOpen, badge, pairBadges, who, inside, alone, changes, changedGenes, sameProteins, silent, xOf, where, cell, strandSign, binPlace, goTo, goFrom, effectWords, TYPE_WORDS, zoneWords, amino, cite,
     figure, noGraph, panel, none, together, forPairs, forEqual, pairTables, table, saveTable, wideTable, farNote, fastaButton, listenFasta, method, section } = R;
-  const tag = k => (three ? k : ''), aaOf = o => (o.end - o.start) / 3 - 1, FEW = 50;     // fewer SNPs or indels in genes: chance alone changes the parts a lot (our choice)
+  const tag = k => (three ? k : ''), aaOf = o => (o.end - o.start) / 3 - 1, FEW = 20;     // fewer SNPs or indels in genes cannot show a pattern: the same limit as in the engine (R::fewest)
 
   const named = (name, title) => (three ? title : `${name}: ${title[0].toLowerCase()}${title.slice(1)}`);       // with one pair, the title of the pair is the title of the table
 

@@ -116,7 +116,7 @@ const EXPLAIN = {
       ['Synonymous SNPs near the dashed line', 'no sign of selection. The genomes may have separated a short time ago, or many SNPs may be errors.'],
       ['Many frameshifts, but few SNPs', 'a warning sign: indels of one base are typical errors of long-read assemblies.']],
     cannot: `It cannot tell you if one change is harmful, or which gene is under selection.`,
-    careful: `A white bar comes from fewer than 50 SNPs or indels. Chance alone changes it a lot, so do not compare it. A few SNPs remove a stop codon, and a few indels make one. So the sum of three rows can be a little below 100%.` }),
+    careful: `A white bar comes from fewer than 20 SNPs or indels. Chance alone changes it a lot, so do not compare it. A few SNPs remove a stop codon, and a few indels make one. So the sum of three rows can be a little below 100%.` }),
   depth: c => ({
     shows: `We use only the 21-mers that occur once in the assembly. The horizontal axis is how many times such a 21-mer occurs in the reads. The vertical axis is how many 21-mers have this count.`,
     read: [['One clear hill', 'the reads cover the genome evenly. The top of the hill is the typical depth.'],
