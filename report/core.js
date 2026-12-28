@@ -30,7 +30,13 @@ function createContext(results, detail) {
   const genes = l => once('genes ' + l, () => geneStats(seqOf(l), orfsOf(l), skew(l)));
   const contigs = l => once('contigs ' + l, () => contigStats(seqOf(l)));
   const tetra = l => once('tetra ' + l, () => tetraScores(seqOf(l).seq));
-  const silent = l => once('silent ' + l, () => silentShare(seqOf(l).seq, orfsOf(l)));
+  // The part of the SNPs in genes that chance alone would make synonymous, with as many transitions as in the real SNPs. The engine uses the same rule.
+  const silent = k => once('silent ' + k, () => {
+    const s = once('codons ' + k[0], () => silentShare(seqOf(k[0]).seq, orfsOf(k[0])));
+    let n = 0, ts = 0;
+    for (const v of D(k).variants) if (v.type === SNP && v.effect >= 1 && v.effect <= 4) { n++; if ((v.ref ^ v.alt) === 2) ts++; }
+    return n ? (ts * s.transitions + (n - ts) * s.transversions) / n : null;
+  });
   const byStart = l => once('order ' + l, () => orfsOf(l).map((o, i) => ({ i, start: o.start, end: o.end })).sort((x, y) => x.start - y.start));
   const longestGene = l => once('longest ' + l, () => orfsOf(l).reduce((m, o) => Math.max(m, o.end - o.start), 0));
   const spread = (k) => once('spread ' + k, () => spreadOf(results.pairs[k].windows));
@@ -38,8 +44,9 @@ function createContext(results, detail) {
   const indelsOf = k => once('indels ' + k, () => { const m = new Map(); for (const v of D(k).variants) if (v.type !== SNP) { if (!m.has(v.block)) m.set(v.block, []); m.get(v.block).push(v); } return m; });
   const blocks = k => once('blocks ' + k, () => blockStats(D(k).blocks, indelsOf(k)));
   const masks = (k) => once('masks ' + k, () => alignedMasks(seqOf(k[0]), seqOf(k[1]), detail.pairs[k], indelsOf(k)));
-  const trio = () => once('trio', () => privateSites(detail.pairs.AB, detail.pairs.AC, masks('AB').a, masks('AC').a));
-  const families = () => once('families', () => familiesOf(detail.orfs.map(o => o.length), Object.fromEntries(pairNames.map(k => [k, detail.pairs[k].proteins]))));
+  // Positions in genome A where only A, only B, only C, or all three differ. The engine counts them where the three alignments agree (Three::sites).
+  const trio = () => once('trio', () => detail.three ?? privateSites(detail.pairs.AB, detail.pairs.AC, masks('AB').a, masks('AC').a));
+  const families = () => once('families', () => (results.proteinGroups ? { A: 0, B: 0, C: 0, AB: 0, AC: 0, BC: 0, ABC: 0, ...results.proteinGroups } : familiesOf(detail.orfs.map(o => o.length), Object.fromEntries(pairNames.map(k => [k, detail.pairs[k].proteins])))));
   // Genes of genome l that overlap [from, to). part = the smallest part of the gene that must be inside.
   function genesIn(l, from, to, part = 0) {
     const list = byStart(l), out = [];
@@ -401,7 +408,7 @@ function createContext(results, detail) {
     { q: 'Why is this level closed for this pair?', a: tooFar(k), more: `3GZ needs an ANI of ${LIMITS.minAni.value}% or more, and ${100 * LIMITS.minAf.value}% or more of one genome must align.`, at: 'fig-dotplot', see: 'Graph: dot plot' },
     { q: 'What can I use for this pair?', a: P(k).copies ? 'Remove the second copy of the sequence from the file, and start 3GZ again.' : `The proteins. ${P(k).aai === null ? 'But we found no matching proteins.' : `Their mean identity (AAI) is ${strong(identityText(P(k).aai))}, from ${many(P(k).proteinPairs, 'pair')}.`} The words of 21 bases (level 2) and the composition (level 1) work for every pair, too.`, more: '', at: 'fig-proteins', see: 'Level 7: proteins' },
     { q: 'Which genomes can I compare base by base?', a: `Genomes of the same species, or of close species. Their ANI is usually above ${LIMITS.lettersAni.value}%.`, more: `Between ${LIMITS.minAni.value}% and ${LIMITS.lettersAni.value}% 3GZ gives a list, with a warning.`, at: 'about', see: 'Limits and sources' }];
-  const facts = k => ({ G, three, results, pairNames, p: P(k), a: P(k).first, b: P(k).second, detail: D(k), genome, place: cell, skew, genes, silent, families, oddOne, snpRate, rateText, mobile: l => mobile(l, k), gcText, spread: () => spread(k), gaps: () => gaps(k), blocks: () => blocks(k), topWindows: () => topWindows(k),
+  const facts = k => ({ G, three, results, pairNames, p: P(k), a: P(k).first, b: P(k).second, detail: D(k), genome, place: cell, skew, genes, silent: () => silent(k), families, genesIn, oddOne, snpRate, rateText, mobile: l => mobile(l, k), gcText, spread: () => spread(k), gaps: () => gaps(k), blocks: () => blocks(k), topWindows: () => topWindows(k),
     longestGap: () => longestGap(k), pieces: () => pieces(k), changes: () => changes(k), classes: () => classes(k), changedGenes: () => changedGenes(k), inside: () => inside(k), alone: side => alone(side, k), closed: () => closed(k) });
 
   return { results, detail, G, labels, pairNames, three, genome, seqOf, orfsOf, P, D, isOpen, openPairs, conclusion, badge, pairBadges, who, shortName,

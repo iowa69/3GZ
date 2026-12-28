@@ -196,9 +196,9 @@ function silentShare(seq, orfs) {
     const x = seq[p], y = seq[p + 1], z = seq[p + 2];
     if (x < 4 && y < 4 && z < 4) count[o.strand ? 3 - z << 4 | 3 - y << 2 | 3 - x : x << 4 | y << 2 | z]++;
   }
-  let silent = 0, all = 0;
-  count.forEach((n, w) => { for (const shift of [0, 2, 4]) for (let q = 1; q < 4; q++) { all += n; if (CODE[w ^ q << shift] === CODE[w]) silent += n; } });
-  return all ? silent / all : null;
+  const silent = [0, 0], all = [0, 0];                     // [1] = transitions: A-G is 0-2, C-T is 1-3
+  count.forEach((n, w) => { for (const shift of [0, 2, 4]) for (let q = 1; q < 4; q++) { const kind = q === 2 ? 1 : 0; all[kind] += n; if (CODE[w ^ q << shift] === CODE[w]) silent[kind] += n; } });
+  return { transitions: all[1] ? silent[1] / all[1] : 0, transversions: all[0] ? silent[0] / all[0] : 0 };
 }
 
 // Three genomes: groups of proteins that are linked by reciprocal best hits, and the genomes that each group is in.

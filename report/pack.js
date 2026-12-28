@@ -31,6 +31,7 @@ function unpackRows(columns, count) {
 
 function unpackDetail(packed) {
   return {
+    three: packed.three ? Object.fromEntries(['A', 'B', 'C', 'all'].map(name => [name, unpackInts(packed.three[name] ?? '')])) : null,   // see trio() in core.js
     genomes: packed.genomes.map(g => ({ label: g.label, contigs: g.contigs, seq: unpackSequence(g.sequence) })),
     orfs: packed.orfs.map(columns => unpackRows(columns, columns.start ? unpackInts(columns.start).length : 0)),
     pairs: Object.fromEntries(Object.entries(packed.pairs).map(([name, p]) => [name, {
