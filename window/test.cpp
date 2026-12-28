@@ -105,7 +105,7 @@ class WindowTest {
     const int w = window.w(), h = window.h();
     window.size(std::min(w, 660), std::min(h, 400));     // Windows can refuse a very small size. Then this check is easier, but still right
     bool fits = true;
-    for (Card& card : window.cards) for (Button* button : {&card.choose, &card.reads}) fits = fits && button->w() >= button->needWidth() - 12;   // a little less room at the sides is fine
+    for (Card& card : window.cards) for (Button* button : {&card.choose, &card.reads}) fits = fits && button->fittingSize() >= button->labelsize() - 2;   // the text can be a little smaller, but not more
     check("a very small window: each label fits into its button", fits, std::to_string(window.cards[0].choose.w()) + " of " + std::to_string(window.cards[0].choose.needWidth()));
     picture("1-very-small.png");
     window.size(std::min(w, 900), std::min(h, 480));

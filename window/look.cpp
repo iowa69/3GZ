@@ -253,6 +253,13 @@ Button::Button(const char* label, Style s, int size, Fl_Color p) : Fl_Button(0, 
 }
 
 int Button::needWidth() { fl_font(labelfont(), labelsize()); return widthOf(label()) + 2 * (EDGE + (style == LINK ? 2 : labelsize())); }
+
+// In a very small window, or with a wide font, the button has less room than it needs. Then its text is a little smaller.
+int Button::fittingSize() {
+  int size = labelsize();
+  for (fl_font(labelfont(), size); size > 9 && widthOf(label()) + 2 * EDGE + (style == LINK ? 0 : 8) > w(); fl_font(labelfont(), size)) size--;
+  return size;
+}
 int Button::needHeight() const { return labelsize() + 2 * EDGE + (style == LINK ? 10 : labelsize() + 4); }
 
 int Button::handle(int event) {
@@ -296,12 +303,13 @@ void Button::draw() {
   const int X = x() + EDGE, Y = y() + EDGE, W = w() - 2 * EDGE, H = h() - 2 * EDGE;
   if (style == PRIMARY) drawBox(X, Y, W, H, {6, shade(over || value() ? colour(0x2B3446) : INK), INK, 0}, paper);
   if (style == NORMAL) drawBox(X, Y, W, H, {6, value() ? LINE : over ? PALE : PAPER, shade(INK), 2}, paper);
-  fl_font(labelfont(), labelsize());
+  const int size = fittingSize();
+  fl_font(labelfont(), size);
   fl_color(style == PRIMARY ? PAPER : shade(INK));
   fl_draw(label(), X, Y, W, H, FL_ALIGN_CENTER, nullptr, 0);
   if (style == LINK) {
     const int length = widthOf(label());
-    fl_rectf(X + (W - length) / 2, Y + H / 2 + labelsize() / 2 + 1, length, over ? 2 : 1);
+    fl_rectf(X + (W - length) / 2, Y + H / 2 + size / 2 + 1, length, over ? 2 : 1);
   }
 }
 

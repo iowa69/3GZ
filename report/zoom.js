@@ -391,7 +391,8 @@ PARTS.landscape = R => {
       if (l === 'B') { g.beginPath(); for (const x of [-n, 0, n]) { g.moveTo(x - 2, n + 2); g.lineTo(x + n + 2, -2); } g.stroke(); } else { g.beginPath(); g.arc(n / 2, n / 2, n / 5, 0, 7); g.fill(); }
       TILE[key] = q;
     }
-    const p = c.createPattern(TILE[key], 'repeat'); p.setTransform(new DOMMatrix().scale(1 / scale)); return p;
+    // Safari cannot use a picture as a pattern on some computers. Then the row has one plain colour, and its letter still names the genome
+    try { const p = c.createPattern(TILE[key], 'repeat'); p.setTransform(new DOMMatrix().scale(1 / scale)); return p; } catch { return COLOR[l]; }
   }
   const geometry = (W, H, rows) => { const x0 = W < 560 ? 36 : 46, top = 84, foot = 30; return { x0, x1: W - 6, width: W - 6 - x0, top, row: (H - top - foot) / rows, foot: H - foot }; };
   // The highest number of differences per 1,000 bases in 300 parts of the whole genome: the top of the plum bars
@@ -926,7 +927,7 @@ PARTS.landscape = R => {
         ['fig-identity', () => together('fig-identity', { name: 'Identity of the windows of 1,000 bases', side: slim, words: `Each bar is the number of windows with this identity. A long tail to the left means that some regions are much more different than others.${slim ? ' All panels have the same horizontal axis. Each panel has its own vertical scale.' : ''}` }, identityFigure)], ['tab-windows', windowTables]] : [], method: how() }),
     after: root => {
       box = root.querySelector('#fig-zoom.zoomer'); if (!box) return;
-      canvas = box.querySelector('canvas'); listenFasta(box); firstPlace(); at.station = 'what'; listen(); tell();
+      canvas = box.querySelector('canvas'); listenFasta(box); firstPlace(); at.station = 'what'; tell(); listen();      // first the words, then the picture
     },
   };
 };

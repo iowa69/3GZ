@@ -343,7 +343,7 @@ async function testZoom({ name }, variants) {
 
   // the keys
   await js("const c = document.querySelector('#fig-zoom canvas'); c.scrollIntoView({ block: 'center' }); c.focus()");
-  const picture = () => js("const c = document.querySelector('#fig-zoom canvas'), d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let h = 0; for (let i = 0; i < d.length; i += 41) h = Math.imul(h, 31) + d[i] | 0; return h");
+  const picture = () => js("const c = document.querySelector('#fig-zoom canvas'); let d; try { d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; } catch (e) { return `${e.name}: ${e.message}`; } let h = 0; for (let i = 0; i < d.length; i += 41) h = Math.imul(h, 31) + d[i] | 0; return h");
   const step = async key => { await press(key); await pause(150); return still(); };
   const top = await step('Home'), down = await step('Down');
   // chromedriver makes another sign of "+" with some keyboards, so the page makes this key itself
@@ -351,7 +351,8 @@ async function testZoom({ name }, variants) {
   const plus = await still(), here = await picture(); await step('Right'); const right = await picture(); await step('Left');
   const up = await step('Up');
   check(`${name}: the keys Home, down, plus and up change the height`, top.height === 1000 && top.words === 'The whole genome' && down.height < top.height && plus.height < down.height && up.height > plus.height, [top, down, plus, up].map(s => s.height));
-  check(`${name}: the keys left and right move the view`, right !== here, [here, right]);
+  if (typeof here === 'string') console.log(`SKIP  ${name}: the keys left and right move the view. This browser cannot read its own picture here (${here})`);
+  else check(`${name}: the keys left and right move the view`, right !== here, [here, right]);
   if (options.length) { const s = await step('Enter'); check(`${name}: the key Enter flies to a difference`, s.now === 'what' && / Number [\d,]+ of /.test(s.label) && s.height < up.height, s.label); }
 
   // "Go to position" finds the base, and a wrong input gets an answer

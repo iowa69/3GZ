@@ -57,6 +57,7 @@ class Button : public Fl_Button {
   static constexpr int EDGE = 4;                         // free space around the button, for the ring that shows the keyboard focus
   Button(const char* label, Style style, int size = 16, Fl_Color paper = PAPER);
   int needWidth();
+  int fittingSize();                                     // the size of the text that has room in the button, and selects this font
   int needHeight() const;
   int handle(int event) override;
   void behind(Fl_Color colour) { paper = colour; }
