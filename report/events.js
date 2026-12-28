@@ -99,11 +99,11 @@ PARTS.events = R => {
   };
   // The most important rows of all pairs in one list. A row opens its place in level 4.
   function eventList() {
-    const all = rows(), SHOWN = 30, head = ['Kind', 'In which genomes?', 'Length', 'Position', 'GC', 'Genes', 'Found elsewhere'];
+    const near = r => r.pairs.some(isOpen), some = rows().some(near) && !rows().every(near), all = [...rows()].sort((x, y) => near(y) - near(x)), SHOWN = 30, head = ['Kind', 'In which genomes?', 'Length', 'Position', 'GC', 'Genes', 'Found elsewhere'];
     if (!all.length) return `<div class="tableblock" id="tab-events"><h3>The largest pieces</h3><p class="none">There is no piece to list.</p></div>`;
     const button = (r, i) => fastaButton(`piece_${i + 1}`, 'FASTA', () => recordsOf(r));
     return `<div class="tableblock tall" id="tab-events"><h3>The largest pieces of all genomes: ${all.length > SHOWN ? `${SHOWN} of ${num(all.length)}` : allOf(all.length, 'piece').toLowerCase()}</h3>
-      <p class="words">Click a row to see its place in level 4. "Found elsewhere": the part of its 21-mers that the other genome has at any place.</p>
+      <p class="words">Click a row to see its place in level 4. "Found elsewhere": the part of its 21-mers that the other genome has at any place.${some ? ' The first rows are pieces of genomes that align.' : ''}</p>
       ${table([...head.map(h => `<span class="nowrap">${h}</span>`), 'Sequence'], all.slice(0, SHOWN).map((r, i) => { const l = Object.keys(r.places).sort()[0], q = r.places[l]; return { go: goFrom(l, q.start, q.start + q.length), cells: [...rowCells(r, true), button(r, i)] }; }))}
       ${saveTable('events', { head, count: all.length, rows: () => all.map(r => rowCells(r, false)) })}${fastaButton('pieces', 'Save the sequences of all pieces (FASTA)', () => all.flatMap(recordsOf))}</div>`;
   }

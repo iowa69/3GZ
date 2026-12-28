@@ -178,5 +178,5 @@ PARTS.proteins = R => {
   const few = () => { const list = pairNames.filter(k => P(k).proteinShare < 0.25 && P(k).proteinsA + P(k).proteinsB); return list.length ? `<div class="note"><p>${list.map(pairBadges).join(' ')} Less than 25% of the proteins have a partner. The AAI describes only a small part of these genomes.</p></div>` : ''; };
 
   return { draw: () => section('proteins', { key: `<div class="level-map">${few()}<div class="duo">${identityFigure()}${changeFigure()}</div></div>`, table: importantTable() + proteinTable(),
-    extra: [...(openPairs.length ? [['fig-effects fig-inside', () => `<div class="duo">${allEffects()}${insideFigure()}</div>`]] : []), ['fig-track', trackFigure], ...(openPairs.length ? [['tab-changed', () => `<div class="lists">${changedTables()}</div>`], ['tab-broken', () => `<div class="lists">${brokenTables()}</div>`]] : []), ['tab-alone', () => `<div class="lists">${aloneTables()}</div>`], ['tab-all-genes', geneList]], method: how() }), after: listenFasta };
+    extra: [...(openPairs.length ? [['fig-effects fig-inside', () => `<div class="duo">${allEffects()}${insideFigure()}</div>`]] : []), ['fig-track', trackFigure], ...(openPairs.length ? [['tab-changed', changedTables], ['tab-broken', brokenTables]] : []), ['tab-alone', aloneTables], ['tab-all-genes', geneList]], method: how() }), after: listenFasta };
 };

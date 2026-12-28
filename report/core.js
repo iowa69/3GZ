@@ -311,8 +311,8 @@ function createContext(results, detail) {
   function pairTables(id, name, words, make, { all = false } = {}) {
     const list = pairNames.map(k => [k, all || isOpen(k) ? make(k) : none(farWords(k))]), short = id.replace(/^tab-/, '');
     const inner = ([k, q]) => (q.none ? `<p class="none">${q.none}</p>` : `${q.words ? `<p class="words">${q.words}</p>` : ''}${table(q.head, q.rows, q.cls)}${saveTable(three ? `${k}_${short}` : short, q.all)}`);
-    if (!three) return `<div class="tableblock" id="${id}"><h3>${list[0][1].title || name}</h3>${words ? `<p class="words">${words}</p>` : ''}${inner(list[0])}</div>`;
-    return `<div class="tableblock" id="${id}"><h3>${name}</h3>${words ? `<p class="words">${words}</p>` : ''}${list.filter(([k]) => all || isOpen(k)).map(([k, q]) => `<div class="panel" id="${id}-${k}"><p class="panel-title">${pairBadges(k)} ${q.title || ''}</p>${inner([k, q])}</div>`).join('')}${farLine(id, all ? [] : pairNames.filter(k => !isOpen(k)))}</div>`;
+    if (!three) return `<div class="tableblock rows" id="${id}"><h3>${list[0][1].title || name}</h3>${words ? `<p class="words">${words}</p>` : ''}${inner(list[0])}</div>`;
+    return `<div class="tableblock rows" id="${id}"><h3>${name}</h3>${words ? `<p class="words">${words}</p>` : ''}${list.filter(([k]) => all || isOpen(k)).map(([k, q]) => `<div class="panel" id="${id}-${k}"><p class="panel-title">${pairBadges(k)} ${q.title || ''}</p>${inner([k, q])}</div>`).join('')}${farLine(id, all ? [] : pairNames.filter(k => !isOpen(k)))}</div>`;
   }
   // One table with all genomes and all pairs as columns.
   // rows = [{ group: html }, or { name, note, of(g), pair(p, k), closed: true }]. "closed" = also ask for pairs that are too different to align.
@@ -321,7 +321,7 @@ function createContext(results, detail) {
     const td = (v, start) => `<td class="${v === undefined || v === null || v === '' ? 'empty' : ''}${start ? ' start' : ''}">${v ?? ''}</td>`;
     const html = rows.map(r => (r.group ? `<tr class="group"><th scope="rowgroup" colspan="${columns + 1}">${r.group}</th></tr>`
       : `<tr><th scope="row">${r.name}${r.note ? `<span class="note-of">${r.note}</span>` : ''}</th>${ofGenomes ? G.map(g => td(r.of?.(g))).join('') : ''}${ofPairs ? pairNames.map((k, i) => td(r.pair ? (r.closed || isOpen(k) ? r.pair(P(k), k) : '<span class="none">not given</span>') : undefined, i === 0 && ofGenomes)).join('') : ''}</tr>`)).join('');
-    return `<div class="tableblock wide" id="${id}">${title ? `<${caption}>${title}</${caption}>` : ''}${words ? `<p class="words">${words}</p>` : ''}<div class="scroll"><table class="matrix"><thead><tr><th scope="col">${first}</th>${ofGenomes ? G.map(g => `<th scope="col">${badge(g.label)}</th>`).join('') : ''}${ofPairs ? pairNames.map((k, i) => `<th scope="col"${i === 0 && ofGenomes ? ' class="start"' : ''}>${pairBadges(k)}</th>`).join('') : ''}</tr></thead><tbody>${html}</tbody></table></div>${saveTable(id.replace(/^tab-/, ''))}</div>`;
+    return `<div class="tableblock wide" id="${id}">${title ? `<${caption}>${title}</${caption}>` : ''}${words ? `<p class="words">${words}</p>` : ''}<div class="scroll"><table class="matrix"><thead><tr><th scope="col">${first}</th>${ofGenomes ? G.map(g => `<th scope="col" style="width:${Math.min(45, 74 / columns)}%">${badge(g.label)}</th>`).join('') : ''}${ofPairs ? pairNames.map((k, i) => `<th scope="col" style="width:${Math.min(45, 74 / columns)}%"${i === 0 && ofGenomes ? ' class="start"' : ''}>${pairBadges(k)}</th>`).join('') : ''}</tr></thead><tbody>${html}</tbody></table></div>${saveTable(id.replace(/^tab-/, ''))}</div>`;
   }
 
   // ----- building blocks: the pattern of a level -----
@@ -338,7 +338,7 @@ function createContext(results, detail) {
   // voices: [[pairs or genomes, text], ...]. sameOnce: sentences that several pairs share are written one time, with all their badges.
   function voices(words) {
     const out = [];
-    for (const row of String(words ?? '').split('\n')) {
+    for (const row of String(words ?? '').replace(/^Each pair: /, '').split('\n')) {
       const marks = [...row.matchAll(/(^|[.?!] )([ABC](?: and [ABC])?(?:, [ABC](?: and [ABC])?)*): /g)].map(m => ({ from: m.index + m[1].length, to: m.index + m[0].length, who: m[2].split(', ').map(x => x.replace(' and ', '')) })).filter(m => m.who.every(x => [...x].every(l => labels.includes(l))));
       if (!marks.length || marks[0].from > 0) out.push(['', row.slice(0, marks[0]?.from).trim()]);
       marks.forEach((m, i) => out.push([m.who, row.slice(m.to, marks[i + 1]?.from).trim()]));

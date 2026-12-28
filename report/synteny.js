@@ -124,7 +124,7 @@ PARTS.synteny = R => {
     ['nucmer reports overlapping alignments. We use each base only once', 'tools that keep repeats show many more short lines']);
 
   return { draw: () => {
-    const dots = dotPlots('fig-dotplot', three ? 'Dot plot of each pair: all plots have the same scale' : 'Dot plot', 340, `Each line is a region that aligns. The colours are the same as in the map.${draftWords ? '' : ' Click a place to see it in level 4.'}`);
+    const dots = dotPlots('fig-dotplot', three ? 'Dot plot of each pair: all plots have the same scale' : 'Dot plot', 340, `Each line is a region that aligns. The colours are the same as in the map.${draftWords ? '' : ' Click a place to see it in level 4. <span class="key"><i class="open-place"></i>open in level 4 now</span>'}`);
     return section('synteny', { key: mapFigure() + (three ? dots + syntenyTable() : `<div class="beside">${dots}${syntenyTable()}</div>`),
       extra: [['tab-partners', partnerTable], ['fig-dots', () => dotPlots('fig-dots', 'Large dot plots', 500, `The same plots, larger. All plots have the same scale. ${keyWords} A ring marks each inverted or moved block, because some are very short.`, true)],
         ['fig-blocks', () => together('fig-blocks', { name: 'Length of the blocks', side: true, all: true, words: 'Each bar is the part of all aligned bases that lies in blocks of this length. The frame is 100%, so all panels have the same scale.' }, blockFigure)], ['tab-blocks', longBlocks]], method: how() });

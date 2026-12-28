@@ -37,7 +37,7 @@ PARTS.letters = R => {
 
   // ----- more -----
   // The first differences of each pair. A short list is complete. The file has all of them.
-  const callTables = () => `<div class="lists">${pairTables('tab-calls', 'The list of SNPs and indels', 'The differences along the genome. A list with 100 differences or fewer is complete. Click a row to see it in level 4. The buttons under the table of this level save all of them.', k => {
+  const callTables = () => pairTables('tab-calls', 'The list of SNPs and indels', 'The differences along the genome. A list with 100 differences or fewer is complete. Click a row to see it in level 4. The buttons under the table of this level save all of them.', k => {
     const p = P(k), list = D(k).variants, [a, b] = k, shown = list.length <= 100 ? list.length : 10;
     if (!list.length) return none(`No SNPs and no indels. We compared ${num(p.matches)} bases, one by one.`);
     const read = ['readA', 'readB'].some(q => list[0][q]), cut = q => (q.length > 10 ? `${q.slice(0, 7)}... (${num(q.length)})` : q);
@@ -46,7 +46,7 @@ PARTS.letters = R => {
         const [ref, alt] = variantAlleles(v, seqOf(a), seqOf(b), D(k).blocks[v.block].strand);
         return { go: goTo(k, v.a), cells: [cell(a, v.a), TYPE_WORDS[v.type], `<code class="nowrap">${cut(ref)}</code>`, `<code class="nowrap">${cut(alt)}</code>`, cell(b, v.b), effectWords(v) + (v.type === SNP && v.orf >= 0 ? ` (${amino(v.aaFrom)} to ${amino(v.aaTo)})` : ''), zoneWords(v.zone)].concat(read ? [[['readA', a], ['readB', b]].filter(([q]) => v[q]).map(([q, l]) => `${l}: ${VERDICT[v[q]]}`).join('; ')] : []) };
       }) };
-  })}</div>`;
+  });
   // One graph with all pairs. make(k) gives { all, bars: [{ value, mark, fill, tip }] }: the counts of each category, and the part by chance.
   function parts(id, title, words, key, labels, make, few, { labelWidth, noun, extra } = {}) {
     const sets = openPairs.map(k => [k, make(k)]).filter(q => q[1].all), empty = openPairs.filter(k => !sets.some(q => q[0] === k));
@@ -97,6 +97,6 @@ PARTS.letters = R => {
     ['dnadiff counts each indel base: a deletion of 10 bases counts as 10', 'MUMmer does not move indels to the left. Its position can differ inside a repeat', 'the preset of minimap2 matters. Example: <i>B. subtilis</i> 168 and natto. asm5 finds 41,124 SNPs, asm10 43,912 and asm20 47,240. MUMmer finds 46,745 and we find 46,617. Most SNPs that asm5 misses are in regions with many differences: asm5 does not align these regions', 'paftools ignores alignments shorter than 50,000 bases unless you change <code>-L</code>']);
 
   const any = openPairs.some(k => D(k).variants.length);
-  return { draw: () => section('letters', { key: three ? `<div class="level-map">${keyFigure()}</div>` : `<div class="beside level-map">${keyFigure()}${lettersTable()}</div>`, table: (three ? lettersTable() : '') + downloads('variants', 'Save all SNPs and indels', k => D(k).variants.length),
+  return { draw: () => section('letters', { key: openPairs.length > 1 ? `<div class="level-map">${keyFigure()}</div>` : `<div class="beside level-map">${keyFigure()}${lettersTable()}</div>`, table: (openPairs.length > 1 ? lettersTable() : '') + downloads('variants', 'Save all SNPs and indels', k => D(k).variants.length),
     extra: any ? [['tab-calls', callTables], ['fig-classes fig-codon', () => `<div class="duo">${classFigure()}${codonFigure()}</div>`], ['fig-indels', indelFigure], ['fig-reading fig-zones', () => `<div class="duo">${readingFigure()}${zoneFigure()}</div>`]] : [], method: how() }) };
 };

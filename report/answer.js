@@ -152,7 +152,7 @@ PARTS['all-results'] = R => {
 PARTS.chain = R => {
   const { results, G, labels, three, pairNames, genome, P, D, isOpen, badge, pairBadges, events, sameProteins, conclusion, voices, sentences, sameOnce, say, speech } = R, steps = conclusion.chain.filter(q => q.id !== 'answer'), last = conclusion.chain.find(q => q.id === 'answer'), t = results.three;
   // The short answer: "brief" of the engine, else the first sentence of "means" for each pair, without the source in brackets
-  const plain = words => String(words).replace(/^Each pair: /, '').replace(/ \([^()]*\d{4}[a-z]?\)/g, '').replace(/ \((?:\d[^(),]*), [^()]*\d{4}\)/g, '');
+  const plain = words => String(words).replace(/ \([^()]*\d{4}[a-z]?\)/g, '').replace(/ \((?:\d[^(),]*), [^()]*\d{4}\)/g, '');
   // Step 3 asks for the order, and step 6 for the certainty. There the answer is the sentence with this word, also if it stands in "seen".
   const ASKED = { synteny: /order|another place|identical/, letters: /certain|[Ee]rrors are/ };
   const first = (words, q, to) => {
@@ -162,11 +162,11 @@ PARTS.chain = R => {
   const joined = list => { const m = new Map(); for (const [to, words] of list) m.set(words, (m.get(words) || []).concat(to || [])); return [...m].map(([words, to]) => [to.length && to.length < pairNames.length ? to : '', words]); };       // the same words for several pairs: one time
   // A step that was not needed says why. Several such steps one after the other say it one time.
   const reason = q => sentences(q.because).filter(t => !/^This step is not needed\.$/.test(t)).join(' ');
-  const short = (q, i) => (q.needed === false ? esc(i && steps[i - 1].needed === false && reason(steps[i - 1]) === reason(q) ? 'Not needed, for the same reason.' : `Not needed. ${reason(q)}`) : q.brief ? speech(String(q.brief).replace(/^Each pair: /, ''))
-    : say(joined(voices(String(q.means).replace(/^Each pair: /, '')).map(([to, words]) => [to, first(words, q, to)]))));
+  const short = (q, i) => (q.needed === false ? esc(i && steps[i - 1].needed === false && reason(steps[i - 1]) === reason(q) ? 'Not needed, for the same reason.' : `Not needed. ${reason(q)}`) : q.brief ? speech(q.brief)
+    : say(joined(voices(q.means).map(([to, words]) => [to, first(words, q, to)]))));
   // The open point in one or two lines: all of it, or what all pairs share, or the question of each pair
   const open = q => {
-    const words = String(q.openBrief || q.open).replace(/^Each pair: /, ''), list = voices(words);
+    const words = String(q.openBrief || q.open), list = voices(words);
     if (words.length <= 170) return speech(words);
     const all = sameOnce(list), shared = all.filter(([to]) => !to).map(([, w]) => w).join(' ');
     if (list.length > 1 && shared && !shared.includes('?') && words.includes('?')) return say(all.filter(([to]) => to));
