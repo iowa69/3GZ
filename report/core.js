@@ -334,6 +334,8 @@ function createContext(results, detail) {
     later.set(id, items);
     return `<details class="extra" data-more="${id}"><summary>More graphs and tables (${items.reduce((n, q) => n + q[0].split(' ').length, 0)})</summary><div></div></details>`;
   };
+  // "Questions and answers (n)": closed at the start. html = the result of answers()
+  const quiz = html => { const n = html.split('<dt>').length - 1; return n ? `<details class="extra quiz"><summary>Questions and answers (${n})</summary><div>${html}</div></details>` : ''; };
   const setting = name => `<li><b>${name} = ${SETTINGS[name].value}</b> (${{ published: 'published', tool: 'tool default', ours: 'our choice' }[SETTINGS[name].origin]}). ${esc(SETTINGS[name].why)}${SETTINGS[name].source ? ' ' + cite(SETTINGS[name].source) : ''}</li>`;
   const method = (words, formulas, settings, linux, differs) => `<details class="method"><summary>Method, settings and Linux commands</summary><div>
     ${words.map(t => `<p>${t}</p>`).join('')}${formulas.length ? `<ul class="formula">${formulas.map(f => `<li>${f}</li>`).join('')}</ul>` : ''}
@@ -345,7 +347,7 @@ function createContext(results, detail) {
   const downloads = (kind, words, ok = () => true) => { const list = pairNames.filter(ok); return list.length ? `<p class="downloads">${list.map(k => download(kind, `${words}${three ? ` of ${k[0]} and ${k[1]}` : ''} (TSV)`, k)).join('')}</p>` : ''; };
   // A whole level: key = the one or two important graphs, table = the table of all genomes and pairs, extra = items for "more"
   function section(id, { key = '', table: main = '', extra = [], method: how = '' }) {
-    return `<section id="${id}"><header>${LEVEL[id] ? `<p class="level">Level ${LEVEL[id]} of 7</p>` : ''}<h2>${TITLE[id]}</h2><p class="resolution">${SEE[id]}</p></header>${stepBox(id)}${key}${main}<div class="ask-list"><h3>Questions and answers</h3>${answers(id)}</div>${more(id, extra)}${how}</section>`;
+    return `<section id="${id}"><header>${LEVEL[id] ? `<p class="level">Level ${LEVEL[id]} of 7</p>` : ''}<h2>${TITLE[id]}</h2><p class="resolution">${SEE[id]}</p></header>${stepBox(id)}${key}${main}${quiz(answers(id))}${more(id, extra)}${how}</section>`;
   }
 
   // ----- small graphs for a narrow column, 340 units wide -----
@@ -391,5 +393,5 @@ function createContext(results, detail) {
     span, xOf, where, cell, strandSign, across, goTo, goMark, clickable, lens, placeTicks, binPlace, effectWords, TYPE_WORDS, zoneWords, amino, cite, farWords, farNote,
     events, search, elsewhere, mobile, pieces, KINDS, kindFill, density, track, rateTip, highest, poissonRows,
     toggle, explain, table, saveTable, full, figure, noGraph, tableBlock, panel, none, together, forPairs, pairTables, wideTable,
-    LEVEL, TITLE, speech, seenList, stepBox, answers, later, more, method, download, downloads, section, small, smallBars, smallColumns, smallShares, noTrio, oddOne, facts };
+    LEVEL, TITLE, speech, seenList, stepBox, answers, quiz, later, more, method, download, downloads, section, small, smallBars, smallColumns, smallShares, noTrio, oddOne, facts };
 }

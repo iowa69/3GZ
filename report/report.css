@@ -97,6 +97,7 @@ section > header { border-top: 6px solid var(--ink); padding-top: 16px; margin-b
 .side > .panel { display: grid; grid-row: span 2; grid-template-rows: subgrid; gap: 0; } .panel { min-width: 0; } .stack .panel { padding: 12px 0 10px; border-top: 1px solid var(--line); } .tableblock .panel { padding-top: 14px; }
 .panel-title { font-weight: 700; margin: 0 0 8px; line-height: 1.35; max-width: none; } .panel .words { margin: -2px 0 8px; }
 .extra { border: 2px solid var(--ink); border-radius: 10px; margin: 26px 0; } .extra > summary { padding: 12px 18px; font-weight: 700; font-size: 19px; cursor: pointer; } .extra > summary:hover { background: var(--pale); border-radius: 8px; } .extra > div { padding: 0 20px 12px; } .extra[open] > summary { border-bottom: 1px solid var(--line); }
+.quiz { background: var(--pale); } .quiz + .extra { margin-top: -10px; } .quiz > div { padding-top: 4px; }
 .downloads { max-width: none; margin: -16px 0 20px; }
 .answers .of-pair { display: flex; gap: 12px; margin: 5px 0 0; } .pairs-of { flex: none; } .pairs-of .badge { min-width: 23px; padding: 0 5px; margin-right: 2px; font-size: 15px; } .of-pair > span:last-child { max-width: 82ch; }
 .letters .off { background: repeating-linear-gradient(45deg, #fff 0 4px, var(--line) 4px 6px); border-color: transparent; }
