@@ -165,15 +165,21 @@ function createContext(results, detail) {
   });
   // The same list, with the genes and the GC content of each piece, and the part of its 21-mers that the other genome has.
   // Part of each indel piece of genome l that the other genome also has. The engine gives this number for segments only.
-  const elsewhere = (l, k) => once(`elsewhere ${l} ${k}`, () => {
-    const own = events(k).filter(e => e.indel && e.label === l), other = k[0] === l ? k[1] : k[0];
-    return own.length ? foundIn(own.map(e => ({ seq: seqOf(l).seq, start: e.start, length: e.length })), seqOf(other).seq) : [];
+  // Genome l is read once for all pairs: it answers both questions below. This is the slowest step of the page, so report.js does it in advance.
+  const isSized = (l, k) => events(k).filter(e => e.kind === `only ${l}` && e.length >= IS_SIZE[0] && e.length <= IS_SIZE[1]);
+  const search = l => once('search ' + l, () => {
+    const cut = (x, list) => list.map(e => ({ seq: seqOf(x).seq, start: e.start, length: e.length })), asked = pairNames.filter(k => k.includes(l)).flatMap(k => {
+      const other = k[0] === l ? k[1] : k[0];
+      return [{ key: `elsewhere ${other} ${k}`, times: 1, pieces: cut(other, events(k).filter(e => e.indel && e.label === other)) }, { key: `again ${l} ${k}`, times: 2, pieces: cut(l, isSized(l, k)) }];
+    });
+    const found = foundIn(asked, seqOf(l).seq);
+    return new Map(asked.map((q, i) => [q.key, found[i]]));
   });
+  const elsewhere = (l, k) => search(k[0] === l ? k[1] : k[0]).get(`elsewhere ${l} ${k}`);
   // Extra pieces of genome l with the size of an insertion sequence, and the part of each one that occurs again in genome l itself.
   const mobile = (l, k) => once(`mobile ${l} ${k}`, () => {
-    const own = events(k).filter(e => e.kind === `only ${l}` && e.length >= IS_SIZE[0] && e.length <= IS_SIZE[1]), seq = seqOf(l).seq;
-    const share = own.length ? foundIn(own.map(e => ({ seq, start: e.start, length: e.length })), seq, 2) : [];
-    return { all: own.length, again: share.filter(v => v !== null && v >= S.copyShare).length };
+    const share = search(l).get(`again ${l} ${k}`);
+    return { all: share.length, again: share.filter(v => v !== null && v >= S.copyShare).length };
   });
   const pieces = (k) => once('pieces ' + k, () => {
     const list = events(k).map(e => ({ ...e, genes: genesIn(e.label, e.start, e.start + e.length, 0.5).length, gc: gcOf(e.label, e.start, e.length) }));
@@ -383,7 +389,7 @@ function createContext(results, detail) {
   return { results, detail, G, labels, pairNames, three, genome, seqOf, orfsOf, P, D, isOpen, openPairs, conclusion, badge, pairBadges, who, shortName,
     once, skew, genes, contigs, tetra, silent, spread, gaps, blocks, indelsOf, masks, trio, families, genesIn, geneNames, gcOf, changes, changedGenes, inside, alone, classes, windowPlace, topWindows, longestGap, snpRate, rateText, gcText,
     span, xOf, where, cell, strandSign, across, goTo, goMark, clickable, lens, placeTicks, binPlace, effectWords, TYPE_WORDS, zoneWords, amino, cite, farWords, farNote,
-    events, elsewhere, mobile, pieces, KINDS, kindFill, density, track, rateTip, highest, poissonRows,
+    events, search, elsewhere, mobile, pieces, KINDS, kindFill, density, track, rateTip, highest, poissonRows,
     toggle, explain, table, saveTable, full, figure, noGraph, tableBlock, panel, none, together, forPairs, pairTables, wideTable,
     LEVEL, TITLE, speech, seenList, stepBox, answers, later, more, method, download, downloads, section, small, smallBars, smallColumns, smallShares, noTrio, oddOne, facts };
 }

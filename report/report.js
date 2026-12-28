@@ -34,7 +34,7 @@ function renderReport(root, results, detail) {
     if (spy) spy.observe(now);
     if (above) window.scrollBy({ top: now.offsetHeight, behavior: 'instant' });   // the text that the reader sees now must not move
   }
-  const steps = PAGE.map(([id]) => () => put(id));
+  const steps = PAGE.flatMap(([id]) => [...(id === 'events' ? R.labels.map(l => () => R.search(l)) : []), () => put(id)]);
   (function next() {
     const step = steps.shift();
     if (step) { setTimeout(next, 0); step(); return; }     // the next step is planned first, so an error in one part cannot stop the others

@@ -158,8 +158,11 @@ function blockStats(blocks, indels) {
   return { lengths, total, sums, half: need(0.5), most: need(0.9) };
 }
 
-// The part of the 21-mers of each piece that occurs in a genome this many times or more. pieces = [{ seq, start, length }]
-function foundIn(pieces, seq, times = 1) {
+// The part of the 21-mers of each piece that occurs in a genome this many times or more. One reading of the genome answers
+// all groups: groups = [{ pieces: [{ seq, start, length }], times }]. The answer has one list for each group.
+function foundIn(groups, seq) {
+  const pieces = groups.flatMap(g => g.pieces), most = Math.max(...groups.map(g => g.times));
+  if (!pieces.length) return groups.map(() => []);
   const M = 1 << 2 * S.k - 32, bits = Math.max(8, Math.ceil(Math.log2(2 * sumOf(pieces.map(q => q.length)) + 2))), size = 1 << bits;
   const hi = new Uint16Array(size), lo = new Uint32Array(size), state = new Uint8Array(size);        // state: 1 = word of a piece, 1 + n = seen n times in seq
   const words = (s, from, to, visit) => {
@@ -174,8 +177,8 @@ function foundIn(pieces, seq, times = 1) {
   };
   const slot = (h, l) => { let x = Math.imul(l ^ Math.imul(h, 0x9E3779B1), 0x85EBCA6B); x ^= x >>> 15; x = Math.imul(x, 0xC2B2AE35); x = (x ^ x >>> 13) & size - 1; while (state[x] && (hi[x] !== h || lo[x] !== l)) x = x + 1 & size - 1; return x; };
   for (const q of pieces) words(q.seq, q.start, q.start + q.length, (h, l) => { const x = slot(h, l); state[x] = 1; hi[x] = h; lo[x] = l; });
-  words(seq, 0, seq.length, (h, l) => { const x = slot(h, l); if (state[x] && state[x] <= times) state[x]++; });
-  return pieces.map(q => { let n = 0, found = 0; words(q.seq, q.start, q.start + q.length, (h, l) => { n++; if (state[slot(h, l)] > times) found++; }); return n ? found / n : null; });
+  words(seq, 0, seq.length, (h, l) => { const x = slot(h, l); if (state[x] && state[x] <= most) state[x]++; });
+  return groups.map(g => g.pieces.map(q => { let n = 0, found = 0; words(q.seq, q.start, q.start + q.length, (h, l) => { n++; if (state[slot(h, l)] > g.times) found++; }); return n ? found / n : null; }));
 }
 
 // The six kinds of SNP that do not depend on the strand: a C on one strand is a G on the other.
