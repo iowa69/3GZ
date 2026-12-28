@@ -100,6 +100,11 @@ section > header { border-top: 6px solid var(--ink); padding-top: 14px; margin-b
 .duo { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 440px), 1fr)); gap: 0 36px; align-items: start; } .duo > * { min-width: 0; } .extra .side { column-gap: 22px; } .key i.dashed { width: 0; height: 16px; border-radius: 0; border-left: 2px dashed var(--ink); margin: 0 4px; }
 .tall .scroll { max-height: 380px; overflow: auto; } .tall thead th { position: sticky; top: 0; background: #fff; box-shadow: 0 2px 0 var(--ink); z-index: 1; }
 button.fasta { font-size: 14.5px; padding: 1px 8px; border-width: 1.5px; } p button.fasta { font-size: 16px; padding: 5px 14px; margin: 0 10px 8px 0; border-width: 2px; }
+/* two tables or graphs next to each other */
+.beside { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 440px), 1fr)); gap: 0 40px; align-items: start; } .beside > * { min-width: 0; } .beside .tableblock { margin: 20px 0 14px; } .beside .matrix tbody th { width: auto; min-width: 0; } .beside table { font-size: 16px; } .beside th, .beside td { padding-right: 10px; } #tab-size tbody th { min-width: 140px; } #tab-size td { overflow-wrap: anywhere; } #tab-size code { font-size: 14px; }
+@media (min-width: 1000px) { .beside.first { grid-template-columns: minmax(0, 1.16fr) minmax(0, 1fr); gap: 0 32px; } }
+ #tab-bases td { font-size: 15px; }
+.key i.gA { background: var(--A); } .key i + i { margin-left: -3px; }
 .quiz { background: var(--pale); } .quiz + .extra { margin-top: -10px; } .quiz > div { padding-top: 4px; }
 .downloads { max-width: none; margin: -16px 0 20px; }
 .answers .of-pair { display: flex; gap: 12px; margin: 5px 0 0; } .pairs-of { flex: none; } .pairs-of .badge { min-width: 23px; padding: 0 5px; margin-right: 2px; font-size: 15px; } .of-pair > span:last-child { max-width: 82ch; }

@@ -1,61 +1,94 @@
 // size.js - level 1: size, contigs, base composition, genes, and the likely origin of replication.
 PARTS.size = R => {
-  const { G, pairNames, genome, seqOf, orfsOf, P, badge, shortName, skew, genes, contigs, tetra, where, cell, placeTicks, span, xOf, cite,
-    figure, noGraph, tableBlock, panel, none, together, wideTable, method, section, gcText } = R;
+  const { G, labels, three, once, pairNames, genome, seqOf, P, badge, pairBadges, shortName, skew, genes, contigs, tetra, where, cell, placeTicks, span, xOf, cite,
+    figure, noGraph, tableBlock, panel, none, together, explain, toggle, table, saveTable, under, wideTable, method, section, small, gcText } = R;
 
-  // Every genome at true scale, with its contigs and its GC content
+  // How many bases of genome l have a partner in the other genomes? The place decides in which of the equal parts of the genome a base is counted.
+  // sum and parts: the key has the letters of all genomes that have the base, for example "A", "AB", "ABC".
+  const MID = '#8F9BAE', keyOf = (l, code) => labels.filter((x, i) => x === l || code >> i & 1).join('');
+  const shares = l => once('shares ' + l, () => {
+    const masks = labels.map((x, i) => (x === l ? null : [1 << i, R.masks(x < l ? x + l : l + x)[x < l ? 'b' : 'a']])).filter(Boolean), seq = seqOf(l), last = span(l), size = Math.max(1, last / 475), bins = Array.from({ length: Math.ceil(last / size) }, () => new Array(8).fill(0)), sum = new Array(8).fill(0);
+    for (const c of seq.contigs) for (let p = c.start; p < c.start + c.length; p++) { let code = 0; for (const [bit, mask] of masks) if (mask[p]) code |= bit; sum[code]++; bins[Math.min(bins.length - 1, (p - 1) / size | 0)][code]++; }
+    const keys = [...new Set(sum.map((_, code) => keyOf(l, code)))], add = list => { const out = Object.fromEntries(keys.map(key => [key, 0])); list.forEach((n, code) => { if (!(code >> labels.indexOf(l) & 1)) out[keyOf(l, code)] += n; }); return out; };
+    return { sum: add(sum), bins: bins.map(add), size };
+  });
+  const inWords = key => (key.length === G.length ? (three ? 'in all three genomes' : 'in both genomes') : key.length === 1 ? `only in ${key}` : `only in ${key[0]} and ${key[1]}`);
+  const sorted = (l, sum) => Object.entries(sum).filter(q => q[1]).sort((x, y) => y[0].length - x[0].length || (x[0] < y[0] ? -1 : 1));
+
+  // Every genome at true scale: the shared and the own parts, the contigs, and the GC content
   function sizeFigure() {
     const max = Math.max(...G.map(g => g.length));
-    let low = Infinity, high = -Infinity, s = '', y = 8;
+    let low = Infinity, high = -Infinity, s = '', y = 6;
     for (const g of G) for (const v of g.gcTrack) if (v !== null) { if (v < low) low = v; if (v > high) high = v; }
     low = Math.floor(low / 5) * 5; high = Math.max(low + 10, Math.ceil(high / 5) * 5);
     // the place of each GC window: contig and first base
     const windowsOf = g => { const out = []; for (const c of seqOf(g.label).contigs) for (let p = c.start; p < c.start + c.length; p += g.gcWindow) out.push(p); return out; };
     const starts = Object.fromEntries(G.map(g => [g.label, windowsOf(g)]));
     for (const g of G) {
-      const d = seqOf(g.label), w = 950 * g.length / max, l = g.label, track = g.gcTrack, top = y + 38, h = 72, yy = v => top + h * (1 - (v - low) / (high - low)), at = starts[l], own = at.length === track.length;
+      const d = seqOf(g.label), l = g.label, w = 950 * g.length / max, bar = 40, top = y + bar + 30, h = 60, yy = v => top + h * (1 - (v - low) / (high - low)), at = starts[l], track = g.gcTrack, own = at.length === track.length, part = shares(l), room = w / span(l) * part.size;
       const x = i => (own ? 36 + w * (at[i] - 1 + Math.min(g.gcWindow, span(l) - at[i]) / 2) / span(l) : 36 + w * (i + 0.5) / track.length);
-      s += text(4, y + 24, l, 'start', 'genome', `fill="${COLOR[l]}"`) + rect(36, y, w, 30, fillOf(l), `Genome ${l}: ${num(g.length)} bases`);
-      for (const c of d.contigs.slice(1)) { const q = xOf(l, c.start, w, 36); s += line(q, y, q, y + 30, '#fff', 2); }
-      for (const t of [low, high]) s += line(36, yy(t), 36 + w, yy(t)) + text(30, yy(t) + 5, `${t}%`, 'end', 'tick');
+      s += text(4, y + 30, l, 'start', 'genome', `fill="${COLOR[l]}"`) + rect(36, y, w, bar, COLOR.same);
+      // each part of the genome is a small column: the own bases stand on top of the shared ones
+      const paths = { mid: '', own: '' };
+      part.bins.forEach((b, i) => {
+        const all = sumOf(Object.values(b)), mine = b[l], mid = sumOf(Object.entries(b).filter(([key]) => key.length > 1 && key.length < G.length).map(q => q[1]));
+        if (!all) return;
+        const x0 = 36 + i * room, x1 = Math.min(36 + w, x0 + room), h1 = bar * mine / all, h2 = bar * mid / all, piece = (from, to) => `M${x0.toFixed(2)} ${(y + from).toFixed(2)}H${x1.toFixed(2)}V${(y + to).toFixed(2)}H${x0.toFixed(2)}Z`;
+        if (mine) paths.own += piece(0, h1);
+        if (mid) paths.mid += piece(h1, h1 + h2);
+      });
+      s += `<path d="${paths.mid}" fill="${MID}"/><path d="${paths.own}" fill="${fillOf(l)}"/>` + rect(36, y, w, bar, 'none', '', `stroke="${COLOR[l]}" stroke-width="2.5"`);
+      const cuts = d.contigs.slice(1);
+      for (const c of cuts) { const q = xOf(l, c.start, w, 36); s += line(q, y - 4, q, y + bar + 4, '#fff', Math.max(0.4, Math.min(3, 0.3 * w / cuts.length))) + (cuts.length < 40 ? line(q, y - 4, q, y + bar + 4, COLOR.ink, 1) : ''); }
+      part.bins.forEach((b, i) => { const all = sumOf(Object.values(b)); if (all) s += rect(36 + i * room, y, room, bar, 'transparent', `${where(l, Math.min(span(l), 1 + Math.floor(i * part.size)))}: ${sorted(l, b).map(([key, n]) => `${pct(n / all, 0)} ${inWords(key)}`).join(', ')}`); });
+      const list = sorted(l, part.sum), big = list.filter(q => q[1] / g.length >= 0.001 || list.length === 1);
+      s += text(36, y + bar + 20, `${num(g.length)} bases: ${big.map(([key, n]) => `${pct(n / g.length, 1)} ${inWords(key)}`).join(', ')}${big.length < list.length ? `, less than 0.1% ${list.length - big.length === 1 ? inWords(list.find(q => !big.includes(q))[0]) : 'in other groups'}` : ''}`, 'start', 'value');
+      for (const t of [low, high]) s += line(36, yy(t), 36 + w, yy(t)) + text(32, yy(t) + 5, `${t}%`, 'end', 'tick');
       const points = track.map((v, i) => (v === null ? null : [x(i), yy(v)])).filter(Boolean);
       s += line(36, yy(g.gc), 36 + w, yy(g.gc), COLOR.soft, 1, 'stroke-dasharray="5 4"') + (points.length > 1 ? curve(points, COLOR[l], 1.6) : points.map(q => `<circle cx="${q[0]}" cy="${q[1]}" r="4" fill="${COLOR[l]}"/>`).join(''));
       if (own) track.forEach((v, i) => { s += rect(36 + w * (at[i] - 1) / span(l), top, w * Math.min(g.gcWindow, span(l) - at[i]) / span(l), h, 'transparent', v === null ? '' : `${where(l, at[i])}: GC ${fix(v, 1)}%`); });
+      if (Math.min(yy(low) - yy(g.gc), yy(g.gc) - yy(high)) > 14) s += text(33, yy(g.gc) + 5, fix(g.gc, 1), 'end', 'tick strong');
       s += placeTicks(l, top + h + 17, 36, 36 + w);
-      s += text(Math.min(996, Math.max(500, 36 + w)), top + h + 38, `${num(g.length)} bases, mean GC ${gcText(g)}, windows of ${num(g.gcWindow)} bases`, 'end', 'value');
-      y += 168;
+      y = top + h + 36;
     }
-    const long = G.reduce((m, g) => (g.length > m.length ? g : m)), short = G.reduce((m, g) => (g.length < m.length ? g : m));
-    const ends = g => { const list = g.gcTrack.map((v, i) => [v, i]).filter(q => q[0] !== null).sort((u, v) => u[0] - v[0]); return list.length < 10 ? list.map(q => [q, '']) : [...list.slice(0, 5).map(q => [q, 'lowest']), ...list.slice(-5).map(q => [q, 'highest'])]; };
-    const rows = G.flatMap(g => (starts[g.label].length === g.gcTrack.length ? ends(g).map(([[v, i], name]) => [badge(g.label), cell(g.label, starts[g.label][i]), fix(v, 2) + '%', name]) : []));
-    return figure('fig-size', long.length === short.length ? `Size and GC content: all genomes have ${num(long.length)} bases` : `Size and GC content: genome ${long.label} is ${many(long.length - short.length, 'base')} longer than genome ${short.label}`,
-      'Each bar is one genome. All genomes have the same scale. A white line in a bar is the end of a contig. The line below the bar is the GC content in windows, and the dashed line is the mean.', svg(1000, y - 6, 'Size and GC content of each genome', s), 'size', rows.length ? [['Genome', 'Window starts at', 'GC content', 'Five lowest and five highest windows'], rows] : undefined);
+    const long = G.reduce((m, g) => (g.length > m.length ? g : m)), short = G.reduce((m, g) => (g.length < m.length ? g : m)), most = G.map(g => [g.label, shares(g.label).sum[g.label] / g.length, shares(g.label).sum[g.label]]).sort((u, v) => v[1] - u[1])[0];
+    const kinds = [...new Set(G.flatMap(g => Object.keys(shares(g.label).sum)))].sort((u, v) => v.length - u.length || (u < v ? -1 : 1)), key = (fill, words) => `<span class="key"><i style="background:${fill}"></i>${words}</span> `;
+    return figure('fig-size', `${long.length === short.length ? `${three ? 'All genomes' : 'Both genomes'} have ${num(long.length)} bases.` : `Genome ${long.label} is ${many(long.length - short.length, 'base')} longer than genome ${short.label}.`} ${!most[2] ? `Every base has a partner in ${three ? 'another' : 'the other'} genome.` : most[1] < 0.001 ? `Almost every base has a partner in ${three ? 'another' : 'the other'} genome.` : `Genome ${most[0]} has the largest own part: ${pct(most[1], 1)} of its bases have no partner.`}`,
+      `Each bar is one genome at true scale. ${key(COLOR.same, three ? 'aligns with both other genomes' : 'aligns with the other genome')}${three ? key(MID, 'aligns with one of them') : ''}<span class="key">${labels.map(l => `<i class="g${l}"></i>`).join('')} genome colour: no partner</span> Below: GC content in windows${G.every(g => g.gcWindow === G[0].gcWindow) ? ` of ${num(G[0].gcWindow)} bases` : ''}, and its mean (dashed).`, svg(1000, y - 8, 'Size, shared parts and GC content of each genome', s), 'size',
+      [['Bases', ...G.flatMap(g => [`Genome ${g.label}`, `Part of ${g.label}`])], kinds.map(key => [cap(inWords(key)), ...G.flatMap(g => { const n = shares(g.label).sum[key]; return n === undefined ? ['', ''] : [num(n), pct(n / g.length)]; })]).concat([['Sum', ...G.flatMap(g => [num(g.length), '100%'])]])], { bin: num(shares(long.label).size) });
   }
+  // Windows with the lowest and the highest GC content
+  function gcTable() {
+    const starts = g => { const out = []; for (const c of seqOf(g.label).contigs) for (let p = c.start; p < c.start + c.length; p += g.gcWindow) out.push(p); return out; };
+    const ends = g => { const list = g.gcTrack.map((v, i) => [v, i]).filter(q => q[0] !== null).sort((u, v) => u[0] - v[0]); return list.length < 10 ? list.map(q => [q, '']) : [...list.slice(0, 5).map(q => [q, 'lowest']), ...list.slice(-5).map(q => [q, 'highest'])]; };
+    const lists = G.map(g => { const at = starts(g); return at.length === g.gcTrack.length ? ends(g).map(([[v, i], name]) => [cell(g.label, at[i]), fix(v, 2) + '%', name]) : []; }), rows = Array.from({ length: Math.max(0, ...lists.map(q => q.length)) }, (_, i) => lists.flatMap(q => (q[i] ? [q[i][0], q[i][1]] : ['', ''])));
+    return rows.length ? tableBlock('tab-gc', 'Windows with the lowest and the highest GC content', `The first rows are the five lowest windows of each genome, and the last rows are the five highest. A window with an unusual GC content can be DNA from another source, or an rRNA operon.`, G.flatMap(g => [`${badge(g.label)} window starts at`, 'GC content']), rows) : '';
+  }
+  // One panel for each genome, side by side, with the same scale
   function skewFigure() {
     const shown = G.filter(g => skew(g.label).long);
     if (!shown.length) return noGraph('fig-skew', 'GC skew', `Each contig is shorter than ${num(SKEW.shortest)} bases. Such a short sequence cannot show where replication starts and ends.`);
-    let s = '', y = 14;
-    for (const g of shown) {
-      const l = g.label, k = skew(l), n = k.contig.length, X = p => 60 + 930 * (p - k.contig.start) / n, top = Math.max(0.02, ...k.windows.map(w => Math.abs(w.skew))), mid = y + 62, h = v => 42 * v / top;
-      s += text(4, y + 14, l, 'start', 'genome', `fill="${COLOR[l]}"`) + text(60, y + 12, `GC skew in windows of ${num(g.gcWindow)} bases (highest value ${fix(top, 3)})`, 'start', 'axis');
-      for (const w of k.windows) { const v = h(w.skew); if (v) s += rect(X(w.from), v > 0 ? mid - v : mid, Math.max(0.8, X(w.to) - X(w.from) - 0.4), Math.abs(v), v > 0 ? COLOR[l] : '#8F9BAE'); }
-      s += line(60, mid, 990, mid, COLOR.soft, 1) + text(52, mid - 26, 'more G', 'end', 'tick') + text(52, mid + 36, 'more C', 'end', 'tick');
-      const t0 = y + 128, H = 110, lowest = Math.min(0, ...k.windows.map(w => w.sum), k.low.v), highest = Math.max(0, ...k.windows.map(w => w.sum), k.high.v), Y = v => t0 + 8 + (H - 16) * (1 - (v - lowest) / Math.max(1e-9, highest - lowest));
-      s += text(60, t0 - 4, `Cumulative GC skew`, 'start', 'axis') + line(60, Y(0), 990, Y(0));
+    const all = shown.map(g => skew(g.label)), top = Math.max(0.02, ...all.flatMap(k => k.windows.map(w => Math.abs(w.skew)))), lowest = Math.min(0, ...all.map(k => k.low.v)), highest = Math.max(0, ...all.map(k => k.high.v)), long = Math.max(...all.map(k => k.contig.length));
+    const draw = g => {
+      const l = g.label, k = skew(l), n = k.contig.length, L = 6, W = 328, X = p => L + W * (p - k.contig.start) / long, mid = 62, h = v => 44 * v / top, t0 = 146, H = 150, Y = v => t0 + 8 + (H - 16) * (1 - (v - lowest) / Math.max(1e-9, highest - lowest));
+      let s = text(L, 11, `GC skew (axis: -${fix(top, 2)} to +${fix(top, 2)})`, 'start', 'tick');
+      for (const w of k.windows) { const v = h(w.skew); if (v) s += rect(X(w.from), v > 0 ? mid - v : mid, Math.max(0.6, X(w.to) - X(w.from) - 0.15), Math.abs(v), v > 0 ? COLOR[l] : '#8F9BAE'); }
+      s += line(L, mid, X(k.contig.start + n), mid, COLOR.soft, 1) + text(L, t0 - 6, 'Cumulative GC skew', 'start', 'tick') + line(L, Y(0), X(k.contig.start + n), Y(0));
       s += curve([[X(k.contig.start), Y(0)], ...k.windows.map(w => [X(w.to), Y(w.sum)])], COLOR[l], 2.5);
-      for (const w of k.windows) s += rect(X(w.from), y + 18, X(w.to) - X(w.from), t0 + H - y - 18, 'transparent', `${where(l, w.from)} to ${num(w.to - k.contig.start)}: GC skew ${fix(w.skew, 3)}, cumulative ${num(w.sum)}`);
-      if (k.clear) for (const [q, name, up] of [[k.low, 'lowest: origin?', false], [k.high, 'highest: terminus?', true]]) {
-        const x = X(q.p), yy = Y(q.v), side = x < 330 ? 'start' : x > 800 ? 'end' : 'middle';
-        s += (up ? rect(x - 7, yy - 7, 14, 14, COLOR.diff) : `<circle cx="${x.toFixed(1)}" cy="${yy.toFixed(1)}" r="8" fill="${COLOR.diff}"/>`) + text(up && x < 330 ? Math.max(210, x - 8) : side === 'middle' ? x : side === 'start' ? x - 8 : x + 8, yy + (up ? -12 : 23), `${name} ${where(l, q.p)}`, side, 'halo');
+      for (const w of k.windows) s += rect(X(w.from), 14, X(w.to) - X(w.from), t0 + H - 14, 'transparent', `${where(l, w.from)} to ${num(w.to - k.contig.start)}: GC skew ${fix(w.skew, 3)}, cumulative ${num(w.sum)}`);
+      if (k.clear) for (const [q, name, up] of [[k.low, 'origin?', false], [k.high, 'terminus?', true]]) {
+        const x = X(q.p), yy = Y(q.v), side = x < 210 ? 'start' : 'end', near = side === 'start' ? 12 : -12, value = q.p - k.contig.start + 1;
+        s += (up ? rect(x - 6, yy - 6, 12, 12, COLOR.diff) : `<circle cx="${x.toFixed(1)}" cy="${yy.toFixed(1)}" r="7" fill="${COLOR.diff}"/>`) + text(x + near, up ? yy + 5 : yy - 14, `${name} ${value >= 1e4 ? bp(value) : num(value)}`, side, 'halo');
       }
-      for (const t of niceTicks(n, 8)) if (t && t < 0.98 * n) s += text(X(k.contig.start + t), t0 + H + 34, bp(t), 'middle', 'tick');
-      y = t0 + H + 64;
-    }
-    const clear = shown.filter(g => skew(g.label).clear), a = clear[0];
+      for (const t of niceTicks(long, 4)) if (t <= n) s += text(X(k.contig.start + t), t0 + H + 18, t ? bp(t).replace('.00', '') : '1', t ? (X(k.contig.start + t) > 310 ? 'end' : 'middle') : 'start', 'tick');
+      return `<div class="panel"><p class="panel-title">${badge(l)} ${k.clear ? `lowest at ${cell(l, k.low.p)}, highest at ${cell(l, k.high.p)}` : 'no clear signal'}</p><div>${small(t0 + H + 22, `GC skew and cumulative GC skew of genome ${l}`, s)}</div></div>`;
+    };
+    const clear = shown.filter(g => skew(g.label).clear);
     const reason = k => (k.clear ? 'yes' : !k.long ? 'no: the longest contig is too short' : k.chance < SKEW.chance ? 'no: the signal is weak' : 'no: the two points are not half a genome apart');
-    return figure('fig-skew', a ? `GC skew: in genome ${a.label} the origin of replication is probably near base ${cell(a.label, skew(a.label).low.p)}, and the terminus near ${cell(a.label, skew(a.label).high.p)}` : 'GC skew: no clear signal for the origin of replication',
-      'On the leading strand, most bacteria have more G than C. So the skew changes its sign where replication starts, and where it ends.', svg(1000, y - 14, 'GC skew and cumulative GC skew', s), 'skew',
-      [['Genome', 'Contig', 'Lowest point (origin?)', 'Highest point (terminus?)', 'Distance of the two points', 'Range against chance', 'Clear signal?'], G.map(g => { const k = skew(g.label); return [badge(g.label), esc(cutText(k.contig.name, 40)), ...(k.long ? [num(k.low.p - k.contig.start + 1), num(k.high.p - k.contig.start + 1), `${num(k.apart * k.contig.length)} bases (${pct(k.apart, 1)})`, fix(k.chance, 1) + ' times'] : ['-', '-', '-', '-']), reason(k)]; })]);
+    const rows = G.map(g => { const k = skew(g.label); return [badge(g.label), esc(cutText(k.contig.name, 40)), ...(k.long ? [num(k.low.p - k.contig.start + 1), num(k.high.p - k.contig.start + 1), `${num(k.apart * k.contig.length)} bases (${pct(k.apart, 1)})`, fix(k.chance, 1) + ' times'] : ['-', '-', '-', '-']), reason(k)]; });
+    return figure('fig-skew', clear.length ? `GC skew: ${clear.length === G.length ? 'every genome has' : `genome ${listOf(clear.map(g => g.label))} ${clear.length > 1 ? 'have' : 'has'}`} a clear signal for the origin and the terminus of replication` : 'GC skew: no clear signal for the origin of replication',
+      `On the leading strand, most bacteria have more G than C. So the skew changes its sign where replication starts, and where it ends. All panels have the same scale. Windows of ${num(G[0].gcWindow)} bases${G.some(g => g.gcWindow !== G[0].gcWindow) ? ' or more' : ''}.`, `<div class="side">${shown.map(draw).join('')}</div>`, 'skew',
+      [['Genome', 'Contig', 'Lowest point (origin?)', 'Highest point (terminus?)', 'Distance of the two points', 'Range against chance', 'Clear signal?'], rows]);
   }
   function contigFigure() {
     if (G.every(g => g.contigs.length === 1)) return noGraph('fig-nx', 'Contig lengths', 'Every genome has one contig only. So the N50 is the length of the genome, and there is nothing to sort.');
@@ -92,41 +125,40 @@ PARTS.size = R => {
         row('Genes on the + strand', (g, q) => (g.orfs ? `${num(q.forward)} (${pct(q.forward / g.orfs, 1)})` : '-')), row('Genes on the leading strand (from the GC skew)', (g, q) => (q.counted ? `${num(q.leading)} of ${num(q.counted)} (${pct(q.leading / q.counted, 1)})` : 'not known'))]]);
   }
 
-  // One panel for each pair: the words of four bases
+  // One panel for each pair, with the same scale: the words of four bases
+  const tetraRange = () => once('tetra range', () => { const all = labels.flatMap(l => tetra(l).map(q => q.z)), low = Math.min(...all), high = Math.max(...all), pad = (high - low) * 0.06; return [low - pad, high + pad]; });
   function tetraFigure(k) {
     const p = P(k), a = p.first, b = p.second, x = tetra(a), y = tetra(b);
     if (p.tetra === null) return none('We cannot calculate the correlation for these sequences.');
-    const all = [...x, ...y].map(q => q.z), low = Math.min(...all), high = Math.max(...all), pad = (high - low) * 0.06, range = [low - pad, high + pad], step = niceTicks(Math.max(high, -low), 4)[1], ticks = [];
+    const range = tetraRange(), step = niceTicks(Math.max(range[1], -range[0]), 2)[1], ticks = [];
     for (let v = Math.ceil(range[0] / step) * step; v <= range[1]; v += step) ticks.push([v, String(Number(v.toPrecision(6)))]);
-    const f = frame({ width: 1000, height: 520, x: range, y: range, xTicks: ticks, yTicks: ticks, xTitle: `z-score in genome ${a}`, yTitle: `z-score in genome ${b}` });
-    let s = line(f.X(range[0]), f.Y(range[0]), f.X(range[1]), f.Y(range[1]), COLOR.soft, 1.5, 'stroke-dasharray="5 4"');
+    const L = 44, side = 288, X = v => L + side * (v - range[0]) / (range[1] - range[0]), Y = v => 6 + side * (1 - (v - range[0]) / (range[1] - range[0]));
+    let s = rect(L, 6, side, side, '#fff', '', `stroke="${COLOR.soft}"`);
+    for (const [v, name] of ticks) s += line(X(v), 6, X(v), 6 + side) + line(L, Y(v), L + side, Y(v)) + text(X(v), 6 + side + 17, name, 'middle', 'tick') + text(L - 5, Y(v) + 5, name, 'end', 'tick');
+    s += line(X(range[0]), Y(range[0]), X(range[1]), Y(range[1]), COLOR.soft, 1.5, 'stroke-dasharray="5 4"');
     const order = x.map((q, i) => ({ name: tetraName(q.w), twin: tetraName(q.twin), x: q.z, y: y[i].z })), byX = [...order].sort((u, v) => v.x - u.x || (u.name < v.name ? -1 : 1));
-    for (const q of order) s += `<circle cx="${f.X(q.x).toFixed(1)}" cy="${f.Y(q.y).toFixed(1)}" r="5.5" fill="${COLOR.diff}" fill-opacity=".6" stroke="#fff" data-tip="${esc(`${q.name}${q.twin === q.name ? '' : ` / ${q.twin}`}: z-score ${fix(q.x, 1)} in ${a}, ${fix(q.y, 1)} in ${b}`)}"/>`;
-    // Names of the three lowest dots above them, of the three highest dots below them: there the graph is usually free. A thin line joins name and dot.
-    const placed = [];
-    for (const [i, q] of [...byX.slice(-3), ...byX.slice(0, 3).reverse()].entries()) {
-      const x0 = f.X(q.x), y0 = f.Y(q.y), wish = i < 3 ? -1 : 1, way = y0 + wish * 80 < 40 || y0 + wish * 80 > 450 ? -wish : wish, side = i < 3 ? 1 : -1;
-      let yy = y0 + way * 34;
-      while (placed.some(v => Math.abs(v[0] - x0) < 60 && Math.abs(v[1] - yy) < 18)) yy += way * 18;
-      placed.push([x0, yy]);
-      s += line(x0, y0 + way * 6, x0, yy - (way > 0 ? 0 : 10), COLOR.soft, 1.5) + text(x0 + side * 5, yy, q.name, side > 0 ? 'start' : 'end', 'halo');
-    }
+    for (const q of order) s += `<circle cx="${X(q.x).toFixed(1)}" cy="${Y(q.y).toFixed(1)}" r="3.6" fill="${COLOR.diff}" fill-opacity=".6" stroke="#fff" stroke-width=".6" data-tip="${esc(`${q.name}${q.twin === q.name ? '' : ` / ${q.twin}`}: z-score ${fix(q.x, 1)} in ${a}, ${fix(q.y, 1)} in ${b}`)}"/>`;
+    // The names of the lowest and the highest dots, on the side where the graph is usually free, joined with their dot by a thin line
+    const lowest = byX.slice(-2).reverse(), highest = byX.slice(0, 2), put = (q, xx, yy, side) => line(X(q.x), Y(q.y), xx + (side === 'end' ? 2 : -2), yy - 5, COLOR.soft, 1.2) + text(xx, yy, q.name, side, 'halo');
+    let last = null;
+    for (const q of lowest) { const yy = Math.min(side, last === null ? Y(q.y) + 4 : Math.min(Y(q.y) + 4, last - 18)); last = yy; s += put(q, X(q.x) + 46, yy, 'start'); }
+    last = null;
+    for (const q of highest) { const yy = Math.max(20, last === null ? Y(q.y) + 4 : Math.max(Y(q.y) + 4, last + 18)); last = yy; s += put(q, X(q.x) - 46, yy, 'end'); }
+    s += text(L + side / 2, 6 + side + 36, `z-score in genome ${a}`, 'middle', 'tick') + `<text transform="translate(12 ${6 + side / 2}) rotate(-90)" text-anchor="middle" class="tick">z-score in genome ${b}</text>`;
     const most = byX[0], least = byX[byX.length - 1];
-    return panel(`Words of four bases: the correlation between ${a} and ${b} is ${correlationText(p.tetra)}`,
-      `Each dot is one word and its reverse complement (${order.length} dots). In genome ${a}, ${most.name} is the most over-used word, and ${least.name} is the most avoided one.`, f.end(s), 'tetra',
+    return panel(`correlation ${correlationText(p.tetra)}`, `In genome ${a}, ${most.name} is the most over-used word, and ${least.name} is the most avoided one.`, small(side + 48, `z-scores of the words of four bases in genome ${a} and genome ${b}`, s), 'tetra',
       [['Word', 'Reverse complement', `z-score in ${a}`, `z-score in ${b}`, 'Difference'], byX.map(q => [`<code>${q.name}</code>`, `<code>${q.twin}</code>`, fix(q.x, 2), fix(q.y, 2), fix(q.y - q.x, 2)])]);
   }
 
+  // Three small tables next to each other: size, bases, and the difference in each pair
   const sizeTable = () => {
-    const base = i => g => `${num(g.count[i])}<br>(${pct(g.count[i] / g.known)})`, row = (name, of, pair, note) => ({ name, of, pair, note, closed: true });
-    return wideTable('tab-size', 'Size and composition', '', [
-      row('Name', g => esc(shortName(g.label))), row('Length (bases)', g => num(g.length), (p, k) => many(Math.abs(genome(k[0]).length - genome(k[1]).length), 'base'), 'pair: difference'),
-      row('Contigs', g => num(g.contigs.length)), row('N50 (bases)', g => num(g.n50)), row('Longest contig (bases)', g => num(contigs(g.label).lengths[0])), row('Shortest contig (bases)', g => num(contigs(g.label).lengths[g.contigs.length - 1])),
-      row('GC content', g => gcText(g), (p, k) => { const d = Math.abs(genome(k[0]).gc - genome(k[1]).gc); return (d && d < 0.001 ? '<0.001' : fix(d, d && d < 0.1 ? 3 : 2)) + ' points'; }, 'pair: difference'),
-      row('Tetranucleotide correlation', undefined, p => correlationText(p.tetra)),
-      row('A', base(0)), row('C', base(1)), row('G', base(2)), row('T', base(3)), row('Unknown letters (N)', g => num(g.unknown)),
-      row('Repeated sequence', g => pct(g.repeated)), row('Predicted proteins', g => num(g.orfs), undefined, '100 amino acids or more'), row('Part inside predicted genes', g => pct(genes(g.label).covered / g.length)),
-      row('SHA-256 of the sequence', g => `<code>${g.sha256.slice(0, 12)}</code>`)]);
+    const base = i => g => `${num(g.count[i])} <span class="nowrap">(${pct(g.count[i] / g.known)})</span>`, row = (name, of, note) => ({ name, of, note });
+    const gcGap = k => { const d = Math.abs(genome(k[0]).gc - genome(k[1]).gc); return d && d < 0.001 ? '<0.001' : fix(d, d && d < 0.1 ? 3 : 2); };
+    return `<div class="beside first">${wideTable('tab-size', 'Size and composition', '', [
+      row('Name', g => esc(shortName(g.label))), row('Length (bases)', g => num(g.length)), row('Contigs', g => num(g.contigs.length)), row('N50 (bases)', g => num(g.n50)), row('Longest contig', g => num(contigs(g.label).lengths[0])), row('Shortest contig', g => num(contigs(g.label).lengths[g.contigs.length - 1])),
+      row('GC content', g => gcText(g)), row('Repeated sequence', g => pct(g.repeated)), row('Predicted proteins', g => num(g.orfs)), row('Bases inside genes', g => pct(genes(g.label).covered / g.length)), row('SHA-256', g => `<code>${g.sha256.slice(0, 12)}</code>`)])}
+      <div>${wideTable('tab-bases', 'The four bases', '', [row('A', base(0)), row('C', base(1)), row('G', base(2)), row('T', base(3)), row('N', g => num(g.unknown) + (g.unknown ? '' : ' (no unknown letter)'))], { first: 'Base' })}
+      ${tableBlock('tab-size-pairs', three ? 'The difference in each pair' : 'The difference', '', [three ? 'Pair' : 'Genomes', 'Length (bases)', 'GC content (points)', 'Correlation of 4-base words'], pairNames.map(k => [pairBadges(k), num(Math.abs(genome(k[0]).length - genome(k[1]).length)), gcGap(k), correlationText(P(k).tetra)]))}</div></div>`;
   };
   const how = () => method(['We count the letters of each file. N50 is the contig length such that half of the assembly is in contigs of this length or longer. "Repeated sequence" is the part of the bases where no 21-mer is unique in its own genome.',
     `${LIMITS.gcSpecies.text} ${cite('meier2014')}. ${LIMITS.tetra.text} ${cite('richter2009')}.`,
@@ -140,6 +172,6 @@ PARTS.size = R => {
   return { draw: () => section('size', {
     key: sizeFigure(), table: sizeTable(),
     extra: [['fig-skew', skewFigure], [G.every(g => g.contigs.length === 1) ? 'fig-nx' : 'fig-nx tab-contigs', contigFigure], ['fig-genes', genesFigure],
-      ['fig-tetra', () => together('fig-tetra', { name: 'Words of four bases, for each pair of genomes', all: true, words: 'Each panel has its own scale. Compare the shape of the cloud, not its size.' }, tetraFigure)]],
+      ['fig-tetra', () => together('fig-tetra', { name: 'Words of four bases, for each pair of genomes', side: true, all: true, words: 'Each dot is one word and its reverse complement. All panels have the same scale.' }, tetraFigure)], ['tab-gc', gcTable]],
     method: how() }) };
 };
