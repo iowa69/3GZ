@@ -304,6 +304,8 @@ function createContext(results, detail) {
       .concat(data.length ? [toggle('The exact numbers', 'Close the numbers', 'numbers', data.map(([k, q]) => `<div data-part="${k}"><h4>${pairBadges(k)}</h4>${table(...q.data)}</div>`).join('') + saveTable(id.replace(/^fig-/, '')))] : []))}</figure>`;
   }
   // "98.7% (A and B), 45% (A and C)": one value for each pair, for titles
+  // The same, but pairs with the same value stand together: "0 (A and B), 76 (A and C, B and C)"
+  const forEqual = (f, list = pairNames) => { const m = new Map(); for (const k of list) { const t = String(f(k)); m.set(t, [...(m.get(t) || []), `${k[0]} and ${k[1]}`]); } return [...m].map(([t, ks]) => (three ? `${t} (${ks.join(', ')})` : t)).join(', '); };
   const forPairs = (f, list = pairNames) => (three ? list.map(k => `${f(k)} (${k[0]} and ${k[1]})`).join(', ') : list.map(f).join(''));
   // One list for each pair, below each other. make(k) returns { title, words, head, rows, all } or none(...).
   function pairTables(id, name, words, make, { all = false } = {}) {
@@ -397,7 +399,7 @@ function createContext(results, detail) {
   // The values of 3GZ next to the output of the Linux commands (CHECKS in guide.js)
   const compareWith = linux => {
     const id = Object.keys(LINUX).find(name => LINUX[name] === linux), rows = id && CHECKS[id] ? CHECKS[id]({ results, D, events }) : [];
-    return rows.length ? wideTable(`tab-check-${id}`, 'Check your own work', `Read this in the output of the commands, and compare it with 3GZ.${three ? ' The commands use genomes A and B. For another pair, write its letters.' : ''}`,
+    return rows.length ? wideTable(`tab-check-${id}`, 'Check your own work', `Read this in the output of the commands, and compare it with 3GZ.${three && id !== 'three' ? ' The commands use genomes A and B. For another pair, write its letters.' : ''}`,
       rows.map(([name, why, of, pair]) => ({ name, note: why, of, pair: pair && ((p, k) => pair(p, k, { D, events })) })), { caption: 'h4', first: 'In the output' }) : '';
   };
   const method = (words, formulas, settings, linux, differs) => `<details class="method"><summary>Method, settings and Linux commands</summary><div>
@@ -467,6 +469,6 @@ function createContext(results, detail) {
     once, skew, genes, contigs, tetra, silent, spread, gaps, blocks, indelsOf, partners, masks, trio, families, genesIn, geneNames, gcOf, changes, changedGenes, inside, alone, sameProteins, classes, windowPlace, topWindows, longestGap, snpRate, rateText, gcText,
     span, xOf, where, cell, strandSign, across, goTo, goFrom, goMark, clickable, lens, placeTicks, binPlace, effectWords, TYPE_WORDS, zoneWords, amino, cite, farWords, farNote,
     events, search, elsewhere, mobile, pieces, clumps, KINDS, kindFill, density, track, rateTip, highest, poissonRows,
-    toggle, explain, table, saveTable, full, figure, noGraph, tableBlock, panel, none, together, forPairs, pairTables, wideTable,
+    toggle, explain, table, saveTable, full, figure, noGraph, tableBlock, panel, none, together, forPairs, forEqual, pairTables, wideTable,
     LEVEL, TITLE, voices, sentences, sameOnce, say, speech, seenList, stepBox, answers, quiz, later, more, fastaButton, listenFasta, method, download, downloads, section, small, smallBars, smallColumns, smallShares, noTrio, oddOne, facts };
 }

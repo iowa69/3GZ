@@ -9,7 +9,7 @@ PARTS.three = R => {
   function oddFigure() {
     if (!all) return noGraph('fig-three', 'Positions where the genomes do not agree', `There are none. All ${num(t.core)} shared positions are the same.`);
     const items = LETTERS.map(l => [`Only genome ${l} differs`, odd(l), fillOf(l)]).concat([['All three differ', t.allDiffer, COLOR.diff]]), high = Math.max(...items.map(q => q[1]));
-    const s = items.map(([label, v, fill], i) => { const y = i * 46 + 4, w = v ? Math.max(2, 200 * v / high) : 0; return text(168, y + 23, label, 'end', 'value') + rect(180, y, w, 34, fill, `${label}: ${many(v, 'position')}`) + text(180 + w + 9, y + 23, `${num(v)} (${pct(v / all, 1)})`, 'start', 'value strong'); }).join('');
+    const s = items.map(([label, v, fill], i) => { const y = i * 46 + 4, w = v ? Math.max(2, 160 * v / high) : 0; return text(168, y + 23, label, 'end', 'value') + rect(180, y, w, 34, fill, `${label}: ${many(v, 'position')}`) + text(180 + w + 9, y + 23, `${num(v)} (${pct(v / all, 1)})`, 'start', 'value strong'); }).join('');
     return figure('fig-three', `Which genome has another base? ${many(all, 'position')} where the three do not agree`, '', svg(500, 184, 'Positions where only one genome differs', line(180, 0, 180, 184, COLOR.soft, 1.5) + s), 'three',
       [['Position', 'Count', 'Part of these positions', 'Part of the core'], items.map(([label, v]) => [label, num(v), pct(v / all, 1), pct(v / t.core, 3)])]);
   }
