@@ -679,15 +679,17 @@ PARTS.landscape = R => {
     document.querySelectorAll('[data-lens]').forEach(q => { const on = q.dataset.lens === at.ref; q.setAttribute('visibility', on ? 'visible' : 'hidden'); if (on) q.setAttribute('x', (Number(q.dataset.x0) + ((at.site ? at.site.r : at.p) - 1) / Number(q.dataset.per)).toFixed(1)); });
   }
   // The letters around the chosen place as text: 30 columns on each side
-  const around = (line, count = 30) => { const [a, b] = extent(), from = Math.max(1, Math.floor(a) - count), to = Math.min(line.total, Math.min(Math.ceil(b) - 1, Math.floor(a) + 60) + count); return Array.from({ length: to - from + 1 }, (_, i) => ({ u: from + i, ...line.base(from + i) })); };
+  const around = (line, count = 15) => { const [a, b] = extent(), from = Math.max(1, Math.floor(a) - count), to = Math.min(line.total, Math.min(Math.ceil(b) - 1, Math.floor(a) + 60) + count); return Array.from({ length: to - from + 1 }, (_, i) => ({ u: from + i, ...line.base(from + i) })); };
+  // A position without the name of its contig, if the base before it in the row has the same contig
+  const shortCell = (l, x, first) => { const g = seqOf(l), i = contigAt(g, x); return i === contigAt(g, first) ? num(x - g.contigs[i].start + 1) : cell(l, x); };
   function letterTable(line) {
     const columns = around(line), [a, b] = extent(), i = at.site ? geneOf(line, at.site) : geneAt(line, at.p), show = v => (v.code === GAP ? '-' : v.code === OFF ? '.' : BASES[v.code]);
     const rows = rowsNear(line).map(l => {
       const cells = columns.map(q => look(line, l, q.p, q.j)), own = cells.filter(q => q.x !== undefined), chosen = cells.filter((q, n) => columns[n].u >= Math.floor(a) && columns[n].u < b && q.x !== undefined), base = chosen[0];
       const r = i >= 0 && base ? reading(line, l, i, base) : null, c = r ? Math.floor(r.count(base.x) / 3) : -1, v = r && c >= 0 ? r.codon(c) : null;
-      return [badge(l), own.length ? cell(l, own[0].x) : '-', `<code class="around">${cells.map((q, n) => (columns[n].u >= Math.floor(a) && columns[n].u < b ? `<mark>${show(q)}</mark>` : show(q))).join('')}</code>`, own.length ? cell(l, own[own.length - 1].x) : '-', own.length ? (own[0].turn ? 'reverse' : 'forward') : '-', v ? `${v.letters} ${AMINO3[v.aa]} (codon ${num(c + 1)})` : '-'];
+      return [badge(l), own.length ? cell(l, own[0].x) : '-', `<code class="around">${cells.map((q, n) => (columns[n].u >= Math.floor(a) && columns[n].u < b ? `<mark>${show(q)}</mark>` : show(q))).join('')}</code>`, own.length ? shortCell(l, own[own.length - 1].x, own[0].x) : '-', own.length ? (own[0].turn ? 'reverse' : 'forward') : '-', v ? `<span class="nowrap">${v.letters} ${AMINO3[v.aa]} (codon ${num(c + 1)})</span>` : '-'];
     });
-    return `<div class="scroll"><table><thead><tr>${['Genome', 'First base', 'Letters', 'Last base', 'Strand', `Codon that this genome reads here${i >= 0 ? `, protein ${num(i + 1)} of ${at.ref}` : ''}`].map(h => `<th scope="col">${h}</th>`).join('')}</tr></thead><tbody>${rows.map(r => `<tr>${r.map((c, n) => (n ? `<td>${c}</td>` : `<th scope="row">${c}</th>`)).join('')}</tr>`).join('')}</tbody></table></div><p class="small">- means: no base here. A dot means: not aligned. The letters are on the forward strand of genome ${at.ref}. At most 60 bases of the difference are shown.</p>`;
+    return `<div class="scroll"><table><thead><tr>${['Genome', 'First base', 'Letters', 'Last base', 'Strand', 'Codon here'].map(h => `<th scope="col">${h}</th>`).join('')}</tr></thead><tbody>${rows.map(r => `<tr>${r.map((c, n) => (n ? `<td>${c}</td>` : `<th scope="row">${c}</th>`)).join('')}</tr>`).join('')}</tbody></table></div><p class="small">A dash (-) means: no base here. A dot means: not aligned. The letters are on the forward strand of genome ${at.ref}. ${i >= 0 ? `The last column is the codon that each genome reads at the marked place (protein ${num(i + 1)} of ${at.ref}). ` : ''}At most 60 bases of the difference are shown.</p>`;
   }
 
   // ----- moving to a place -----
