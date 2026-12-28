@@ -294,7 +294,7 @@ function createContext(results, detail) {
       marks.forEach((m, i) => out.push([m.who, row.slice(m.to, marks[i + 1]?.from)]));
     }
     const some = out.some(q => q[0]);
-    return out.map(([to, t]) => (!some && out.length === 1 ? esc(t.trim()) : `<span class="say">${to ? `<span class="pairs-of">${to.map(x => (x.length === 2 ? pairBadges(x) : badge(x))).join(' ')}</span> ` : ''}<span>${esc(t.trim())}</span></span>`)).join(' ');
+    return out.map(([to, t]) => (!some && out.length === 1 ? esc(t.trim()) : `<span class="say${to.length > 1 ? ' many' : ''}">${to ? `<span class="pairs-of">${to.map(x => (x.length === 2 ? pairBadges(x) : badge(x))).join(' ')}</span> ` : ''}<span>${esc(t.trim())}</span></span>`)).join(' ');
   }
   const seenList = seen => `<ul class="seen">${seen.map(q => `<li>${who(q.who)} <span>${esc(q.text)}</span></li>`).join('')}</ul>`;
   // The step box: why we ask, what we see, what it means, what is still open. All words come from the engine.

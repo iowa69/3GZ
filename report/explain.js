@@ -121,7 +121,7 @@ const EXPLAIN = {
     careful: `The machine estimates these scores. They are not a measurement of real errors.` }),
   evidence: c => ({
     shows: `At each difference, we ask the reads which allele they show. The bar counts the answers.`,
-    read: [['Supported', 'the reads show the base of their own assembly. This base is confirmed. The difference is real only if the reads of the other genome also support its base.'],
+    read: [['Supported', 'the reads show the base of their own assembly. A random error is unlikely here. A systematic error of the sequencing method is still possible, because the reads and the assembly have the same source. The difference is real only if the reads of the other genome also support its base.'],
       ['Contradicted', 'the reads show the base of the other genome. This is probably an assembly error.'],
       ['Mixed', 'the reads show both bases. The sample may be a mixture, or the place is a repeat.'],
       ['Unclear', 'there are too few reads, or no k-mer is specific for this place.']],
@@ -206,7 +206,7 @@ const EXPLAIN = {
     careful: `Only windows with 500 aligned bases or more can be in the list. A region that does not align at all is even more different. Look for it in level 5.` }),
   poisson: c => ({
     shows: `We count the SNPs in each window of 1,000 bases. The bars show how many windows have this number of SNPs. The rings show how many windows we expect if chance alone places the SNPs (Poisson distribution).`,
-    read: [['Bars and rings agree', 'the SNPs are spread by chance. This fits a steady, slow collection of mutations.'],
+    read: [['Bars and rings agree', 'the SNPs are spread by chance. This fits a steady, slow accumulation of mutations.'],
       ['More windows without SNPs, and more windows with many SNPs than the rings', 'the SNPs are clustered.'],
       ['Index of dispersion near 1', 'no clusters. The larger the index, the stronger the clusters.']],
     cannot: `It cannot tell you the reason for the clusters. Recombination, different mutation rates, selection and wrong alignments all make clusters.`,
@@ -252,7 +252,7 @@ const EXPLAIN = {
   reading: c => ({
     shows: `The two bars compare indels inside predicted genes with indels between genes. The grey part has a length of 3, 6, 9 ... bases. The plum part has another length.`,
     read: [['Much grey inside genes, little grey between genes', 'most frameshifts in genes were lost over time. This is a sign that the predicted genes are real.'],
-      ['The two bars are about equal', 'the indels do not care about genes. Many may be assembly errors, or there are too few to see a pattern.'],
+      ['The two bars are about equal', 'the lengths of the indels are the same inside and between genes. We see no sign of selection against frameshifts. Many may be assembly errors, or there are too few to see a pattern.'],
       ['The dashed line at one third', 'the value if all lengths were equally frequent. This is not the case: indels of one base are the most frequent. So compare the two bars with each other.']],
     cannot: `It cannot tell you if one indel is harmful. Two frameshifts close together can restore the reading frame.`,
     careful: `Many frameshifts in genes, together with many homopolymer indels, are typical for assemblies from older long reads.` }),
@@ -281,7 +281,7 @@ const EXPLAIN = {
     careful: `The DNA between genes also has important parts, for example promoters and RNA genes. We do not predict RNA genes, so rRNA genes are counted as "outside".` }),
   // ----- three genomes -----
   branch: c => ({
-    shows: `Three genomes always have one common point. Each line goes from this point to one genome. Its length is the part of the bases that changed on this way.`,
+    shows: `Three genomes always have one common point. Each line goes from this point to one genome. Its length is the part of the bases that changed along this branch.`,
     read: [['One long line and two short ones', 'the genome with the long line has most of the changes.'],
       ['Three lines of similar length', 'no genome is special. The three separated at about the same time, or they change at different speeds.']],
     cannot: `It cannot tell you where the ancestor was. This tree has no root. For a root you need a fourth, more distant genome.`,
@@ -358,7 +358,7 @@ const QUESTIONS = {
 
   synteny: c => {
     const { p, a, b } = c, s = c.blocks(), d = c.detail, odd = d.blocks.filter(v => v.inverted || v.moved), oddBases = sumOf(odd.map(v => v.lengthA)), gap = c.longestGap();
-    if (!d.blocks.length) return [{ q: 'Which pieces of the two genomes belong together?', a: `None. We found no block that aligns between genome ${a} and genome ${b}.`, more: 'Two genomes without any common block are not related, or the relation is too old to see in the DNA.', at: 'proteins', see: 'Level 7: proteins' }];
+    if (!d.blocks.length) return [{ q: 'Which pieces of the two genomes belong together?', a: `None. We found no block that aligns between genome ${a} and genome ${b}.`, more: 'These two genomes are only very distantly related: their DNA has changed too much to align. Compare the proteins in level 7.', at: 'proteins', see: 'Level 7: proteins' }];
     return [
       { q: 'How much of each genome can be aligned?',
         a: `${strong(pct(p.afA, 1))} of genome ${a} and ${strong(pct(p.afB, 1))} of genome ${b}. These are ${num(p.alignedA)} pairs of bases in ${many(s.lengths.length, 'block')}.`,
@@ -370,7 +370,7 @@ const QUESTIONS = {
         a: s.lengths.length === 1 ? `One block holds everything: ${strong(many(s.total, 'base'))} of genome ${a}.` : `Half of the aligned bases are in ${strong(many(s.half, 'block'))}, and 90% are in ${strong(many(s.most, 'block'))}. The longest block has ${num(s.lengths[0])} bases (${pct(s.lengths[0] / s.total, 1)}).`,
         more: 'Long blocks mean that large parts of the chromosome stayed together.', at: 'fig-blocks', see: s.lengths.length === 1 ? 'Table: the longest blocks' : 'Graph: length of the blocks' },
       { q: 'Do the two files start at the same point, and on the same strand?',
-        a: p.notes.length ? `No. ${p.notes.slice(0, 4).map(n => (n.code === 'reverse_strand' ? `Contig ${esc(cutText(n.contigB, 40))} of genome ${b} is written from the opposite strand.` : `Contig ${esc(cutText(n.contigA, 40))} of genome ${a} begins at base ${strong(num(n.firstBaseOfAInB))} of contig ${esc(cutText(n.contigB, 40))} of genome ${b}.`)).join(' ')}${p.notes.length > 4 ? ` There are ${num(p.notes.length - 4)} more notes of this kind at the top of level 3.` : ''}` : 'Yes. We found no other start point and no other strand for the main contigs.',
+        a: p.notes.length ? `No. ${p.notes.slice(0, 4).map(n => (n.code === 'reverse_strand' ? `Contig ${esc(cutText(n.contigB, 40))} of genome ${b} is written from the opposite strand.` : `Contig ${esc(cutText(n.contigA, 40))} of genome ${a} begins at base ${strong(num(n.firstBaseOfAInB))} of contig ${esc(cutText(n.contigB, 40))} of genome ${b}.`)).join(' ')}${p.notes.length > 4 ? ` There are ${num(p.notes.length - 4)} more notes of this kind at the top of level 3.` : ''}` : Math.max(p.afA, p.afB) < 0.5 ? `We cannot decide this, because only ${pct(Math.max(p.afA, p.afB), 1)} of the genomes aligns.` : 'Yes. We found no other start point and no other strand for the main contigs.',
         more: 'The start point of a circular genome is a choice of the person who made the file. It is not biology.', at: 'fig-dotplot', see: 'Graph: dot plot' },
       { q: 'What is the longest part of the first genome without a partner?',
         a: gap ? `A piece of ${strong(many(gap.length, 'base'))} at position ${c.place(a, gap.start)}.` : `There is none. Genome ${b} has a partner for every part of genome ${a}.`,
@@ -427,7 +427,7 @@ const QUESTIONS = {
         more: 'We count a gene if at least half of it is inside the piece.', at: 'fig-places', see: 'Graph: where the pieces are' },
       { q: 'Do some pieces have the size of an insertion sequence (IS)?',
         a: !own.length ? 'There is no extra piece of 50 bases or more in one genome.'
-          : `${own.length === 1 ? `The only extra piece has ${is.length ? '' : 'not '}` : `${is.length ? strong(num(is.length)) : 'None'} of the ${num(own.length)} extra pieces ${is.length > 1 ? 'have' : 'has'} `}700 to 2,500 bases. This is the usual size of an IS, a short mobile element.${is.length ? ` ${is.length === 1 ? `It ${again ? 'occurs' : 'does not occur'} again in its own genome.`
+          : `${own.length === 1 ? `The only extra piece ${is.length ? 'has ' : 'is not in the range of '}` : `${is.length ? strong(num(is.length)) : 'None'} of the ${num(own.length)} extra pieces ${is.length > 1 ? 'have' : 'has'} `}700 to 2,500 bases. This is the usual size of an IS, a short mobile element.${is.length ? ` ${is.length === 1 ? `It ${again ? 'occurs' : 'does not occur'} again in its own genome.`
             : `${cap(listOf([a, b].filter(l => c.mobile(l).all).map(l => `${strong(num(c.mobile(l).again))} of the ${num(c.mobile(l).all)} from genome ${l}`)))} ${again === 1 ? 'occurs' : 'occur'} again in ${c.mobile(a).all && c.mobile(b).all ? 'their own genome' : 'this genome'}.`}` : ''}`,
         more: is.length ? 'An IS often has many copies in one genome. But size and copies do not prove it. Search the sequence in the ISfinder database.' : '', at: 'fig-sizes', see: 'Graph: size groups' },
       { q: 'Are there inverted or moved pieces?',
@@ -440,7 +440,7 @@ const QUESTIONS = {
     const { p, a, b } = c;
     if (p.mode === 'proteins') return c.closed();
     const total = p.ins + p.del, q = c.changes(), best = [...c.classes()].sort((x, y) => y.count - x.count)[0], lost = p.snpsByChange, at = lost[4] + lost[7] + lost[8] + lost[11], gc = lost[1] + lost[2] + lost[13] + lost[14];
-    const inGenes = q.frame.inside[0] + q.frame.inside[1], third = q.codon[2], most = q.codon.indexOf(Math.max(...q.codon)), coding = sumOf(q.codon), hard = c.detail.variants.filter(v => v.zone & ~ZONE.cluster).length, small = c.detail.variants.length;
+    const inGenes = q.frame.inside[0] + q.frame.inside[1], third = q.codon[2], most = q.codon.indexOf(Math.max(...q.codon)), tops = [0, 1, 2].filter(i => q.codon[i] === q.codon[most]), coding = sumOf(q.codon), hard = c.detail.variants.filter(v => v.zone & ~ZONE.cluster).length, small = c.detail.variants.length;
     if (!small) return [
       { q: 'How many SNPs and indels are there?', a: `${strong('None')}. We compared ${num(p.matches)} pairs of bases, one by one.`, more: 'The result is exact. We do not use a sample of the genome.', at: 'fig-ledger', see: 'Graph: every base, counted once' },
       { q: 'Does this prove that the two samples are the same?', a: 'No. It shows that the aligned parts of the two files are the same. An assembly can miss a plasmid, a repeat or a rare variant.', more: 'Look at the aligned part in level 3, too.', at: 'fig-dotplot', see: 'Graph: dot plot' },
@@ -450,13 +450,13 @@ const QUESTIONS = {
         a: `${strong(many(p.snps, 'SNP'))}, ${strong(many(p.ins, 'insertion'))} (${many(p.insBases, 'base')} only in ${b}) and ${strong(many(p.del, 'deletion'))} (${many(p.delBases, 'base')} only in ${a}).`,
         more: `"Insertion" and "deletion" only describe genome ${b} against genome ${a}. They do not say what happened in evolution.`, at: 'tab-calls', see: 'Table: list of the differences' },
       { q: 'Are transitions more frequent than transversions?',
-        a: !p.snps ? 'There is no SNP.' : p.transversions ? `${p.transitions > p.transversions ? 'Yes.' : 'No.'} We count ${many(p.transitions, 'transition')} and ${many(p.transversions, 'transversion')}. The Ts/Tv ratio is ${strong(fix(p.transitions / p.transversions))}. If all changes were equally likely, it would be 0.50.` : `All ${many(p.snps, 'SNP')} ${isAre(p.snps)} transitions. There is no transversion, so there is no ratio.`,
-        more: p.snps && p.snps < 100 ? 'With fewer than 100 SNPs, this ratio changes a lot by chance.' : 'A ratio far above 0.5 is normal for real mutations. Random errors would give about 0.5.', at: 'fig-matrix', see: 'Graph: SNPs by type of change' },
+        a: !p.snps ? 'There is no SNP.' : p.transversions ? `${p.transitions > p.transversions ? 'Yes.' : 'No.'} We count ${many(p.transitions, 'transition')} and ${many(p.transversions, 'transversion')}. The Ts/Tv ratio is ${strong(fix(p.transitions / p.transversions))}. If all changes were equally likely, it would be 0.50.` : `${p.snps === 1 ? 'The only SNP is a transition' : `All ${many(p.snps, 'SNP')} are transitions`}. There is no transversion, so there is no ratio.`,
+        more: p.snps && p.snps < 100 ? 'With fewer than 100 SNPs, this ratio changes a lot by chance.' : 'A ratio above 0.5 is normal for real mutations. But it is not a proof: errors of nanopore reads are often transitions, too.', at: 'fig-matrix', see: 'Graph: SNPs by type of change' },
       { q: 'Which kind of change is the most frequent?',
         a: p.snps ? `${strong(`${best.from} in ${a}, ${best.to} in ${b}`)}: ${many(best.count, 'SNP')} (${pct(best.count / p.snps, 1)}). ${at + gc ? `At ${many(at, 'SNP')}, genome ${a} has G or C and genome ${b} has A or T. At ${many(gc, 'SNP')} it is the other way round.` : 'No SNP changes the GC content.'}` : 'There is no SNP.',
-        more: 'In bacteria, new mutations go more often from C:G to T:A than back. Two genomes alone cannot show the direction.', at: 'fig-classes', see: 'Graph: six classes of SNPs' },
+        more: 'In bacteria, new mutations go more often from C:G to T:A than from T:A to C:G. Two genomes alone cannot show the direction.', at: 'fig-classes', see: 'Graph: six classes of SNPs' },
       { q: 'Which position of the codon changes most?',
-        a: coding ? `The ${['first', 'second', 'third'][most]} position: ${strong(pct(q.codon[most] / coding, 1))} of the ${many(coding, 'SNP')} in predicted genes. ${most === 2 ? '' : `At the third position it is ${pct(third / coding, 1)}. `}Without selection we would expect about 33% at each position.` : 'No SNP is inside a predicted gene.',
+        a: coding ? `The ${listOf(tops.map(i => ['first', 'second', 'third'][i]))} position: ${strong(pct(q.codon[most] / coding, 1))}${tops.length > 1 ? ' each,' : ''} of the ${many(coding, 'SNP')} in predicted genes. ${tops.includes(2) ? '' : `At the third position it is ${pct(third / coding, 1)}. `}Without selection we would expect about 33% at each position.` : 'No SNP is inside a predicted gene.',
         more: !coding ? '' : coding < 50 ? 'With so few SNPs, this can be chance.' : 'A change at the third position often keeps the amino acid. So it stays in the population more often.', at: 'fig-codon', see: 'Graph: position in the codon' },
       { q: 'Do the indels in genes keep the reading frame?',
         a: inGenes ? `${strong(num(q.frame.inside[0]))} of ${many(inGenes, 'indel')} inside predicted genes (${pct(q.frame.inside[0] / inGenes, 1)}) ${q.frame.inside[0] === 1 ? 'has' : 'have'} a length of 3, 6, 9 ... bases. ${q.frame.outside[0] + q.frame.outside[1] ? `Between the genes it is ${pct(q.frame.outside[0] / (q.frame.outside[0] + q.frame.outside[1]), 1)}.` : ''}` : total ? 'No indel is completely inside a predicted gene.' : 'There is no indel.',
@@ -469,11 +469,14 @@ const QUESTIONS = {
 
   proteins: c => {
     const { p, a, b } = c, far = p.mode === 'proteins', alone = [c.alone(0), c.alone(1)], lone = alone[0].list.length + alone[1].list.length, lost = alone[0].lost + alone[1].lost, q = far ? null : c.changes(), e = p.byEffect, inCodons = e[1] + e[2] + e[3] + e[4], silent = c.silent(a), broken = q ? e[3] + e[6] + e[8] : 0, top = q ? c.changedGenes()[0] : null, inside = far ? null : c.inside();
+    // what the reads say about exactly these changes
+    const tested = broken ? [[a, 'readA'], [b, 'readB']].map(([l, key]) => [l, q.broken.filter(v => v.effect !== 4 && v[key])]).filter(x => x[1].length) : [], wrong = tested.filter(([l, list]) => list.some(v => v[l === a ? 'readA' : 'readB'] === 2));
+    const evidence = !tested.length ? 'Without reads we cannot say if these changes are real or assembly errors.' : `${tested.map(([l, list]) => `The reads of genome ${l} support ${num(list.filter(v => v[l === a ? 'readA' : 'readB'] === 1).length)} of the ${num(list.length)} tested`).join('. ')}.${wrong.length ? ' If the reads contradict a change, it is probably an assembly error.' : ''}${tested.length === 1 ? ' The other genome was not tested.' : ''}`;
     if (!p.proteinsA && !p.proteinsB) return [{ q: 'How similar are the proteins?', a: 'We found no open reading frame of 100 amino acids or more in these genomes. So we cannot compare proteins.', more: 'The sequences may be too short for this level.', at: 'proteins', see: 'Level 7' }];
     const out = [
       { q: 'How similar are the proteins?',
         a: p.aai === null ? 'We found no pair of matching proteins.' : `The mean amino acid identity (AAI) of ${many(p.proteinPairs, 'pair')} is ${strong(identityText(p.aai))}. ${strong(num(p.proteinsIdentical))} pairs (${pct(p.proteinsIdentical / p.proteinPairs, 1)}) are exactly the same.`,
-        more: 'Proteins change more slowly than DNA. So this level still works for genomes that are too distant for an ANI.', at: 'fig-proteins', see: 'Graph: identity of the protein pairs' },
+        more: `${p.ani != null && p.aai !== null && p.aai < p.ani ? 'Here the AAI is a little lower than the ANI. The reason: the AAI also counts genes whose DNA is too different to align. The ANI leaves this DNA out. ' : ''}Between distant genomes, proteins are more similar than DNA, because many changes in the DNA do not change the protein. So this level still works if there is no ANI.`, at: 'fig-proteins', see: 'Graph: identity of the protein pairs' },
       { q: 'How many proteins have no partner in the other genome?',
         a: `${cap(listOf([[a, alone[0], p.proteinsA], [b, alone[1], p.proteinsB]].map(([l, q2, n]) => `${strong(num(q2.list.length))} of ${num(n)} in genome ${l}`)))}. ${lone ? `${lost ? `For ${strong(num(lost))} of them, the DNA of the gene does not align either. ` : ''}${far || lost === lone ? '' : `For ${lost ? `the other ${num(lone - lost)}` : lone === 1 ? 'this gene' : `these ${num(lone)}`}, the DNA is there, but the gene is broken, shorter or predicted in another way.`}` : ''}`,
         more: 'A gene without a partner is not always a new gene. Check the DNA first.', at: 'tab-alone', see: 'Table: proteins without a partner' }];
@@ -481,14 +484,14 @@ const QUESTIONS = {
       { q: 'Why is there no list of changed proteins?', a: c.closed()[0].a.replace(' Please read level 7 (proteins).', ''), more: '', at: 'fig-track', see: 'Graph: identity along the genome' }]);
     return out.concat([
       { q: 'Do the SNPs change the proteins?',
-        a: inCodons ? `${strong(pct(e[1] / inCodons, 1))} of the SNPs in genes are synonymous: they keep the amino acid. ${strong(num(e[2]))} change an amino acid (missense). If every change were equally likely, only about ${pct(silent, 0)} would be synonymous.` : 'No SNP is inside a predicted gene.',
+        a: inCodons ? `${strong(pct(e[1] / inCodons, 1))} of the SNPs in genes are synonymous: they keep the amino acid. ${strong(num(e[2]))} ${e[2] === 1 ? 'changes' : 'change'} an amino acid (missense). If every change were equally likely, only about ${pct(silent, 0)} would be synonymous.` : 'No SNP is inside a predicted gene.',
         more: inCodons ? 'Many missense mutations are harmful, and natural selection removes them. So a high part of synonymous SNPs is normal.' : '', at: 'fig-effects', see: 'Graph: effects on the proteins' },
       { q: 'How many genes may be broken?',
         a: broken ? `${cap(listOf([[e[3], 'new stop codon'], [e[6], 'frameshift'], [e[8], 'deletion that cuts or removes a gene', 'deletions that cut or remove a gene']].filter(x => x[0]).map(x => strong(many(...x)))))}. ${e[3] + e[6] + e[8] === 1 ? 'It is' : 'They are'} in ${many(q.brokenGenes, 'predicted gene')}.` : `${strong('None')}. There is no new stop codon and no frameshift in a predicted gene.`,
-        more: broken ? 'Without reads we cannot say if these changes are real or assembly errors.' : '', at: 'tab-broken', see: 'Table: genes that may be broken' },
+        more: broken ? evidence : '', at: 'tab-broken', see: 'Table: genes that may be broken' },
       { q: 'Which gene has changed most?',
         a: top ? `Protein ${strong(num(top.i + 1))} at position ${c.place(a, top.start)}. It has ${strong(many(top.snps, 'SNP'))} and ${many(top.indels, 'indel')} in ${num(top.length)} bases (${fix(top.rate, 1)} per 1,000 bases).` : 'None. No predicted gene has a SNP or an indel.',
-        more: top ? 'A gene with many SNPs may have come from another strain, or it may be under selection to change.' : '', at: 'tab-changed', see: 'Table: genes with most changes' },
+        more: top ? 'A gene with many SNPs may have come from another strain, or it may be under diversifying selection.' : '', at: 'tab-changed', see: 'Table: genes with most changes' },
       { q: 'Do genes have fewer SNPs than the DNA between them?',
         a: !p.snps ? 'There is no SNP.' : inside.inBases && inside.outBases ? `${!inside.clear ? 'We see no clear difference.' : inside.inRate < inside.outRate ? 'Yes.' : 'No, they have more.'} Inside predicted genes there are ${strong(fix(inside.inRate, inside.digits))} SNPs per 1,000 aligned bases. Outside there are ${strong(fix(inside.outRate, inside.digits))}.` : 'We cannot compare them here.',
         more: p.snps ? 'Fewer SNPs in genes would be a sign of selection. The test also uses the clusters of SNPs, see the Method box.' : '', at: 'fig-inside', see: 'Graph: SNPs inside and outside of genes' }]);
@@ -499,9 +502,9 @@ const QUESTIONS = {
     return [
       { q: `Are there enough reads for genome ${l}?`,
         a: `The mean depth is ${strong(fix(r.baseDepth, 1) + 'x')} (${many(r.reads, 'read')}). ${r.baseDepth >= LIMITS.goodDepth.value ? 'This is at least the recommended 50x.' : r.kmerDepth < 10 ? 'This is very low. The evidence of these reads is weak.' : 'This is below the recommended 50x.'}`,
-        more: 'More reads make each answer more certain. They do not help against systematic errors.', at: 'fig-depth', one: true, see: 'Graph: depth' },
+        more: 'More reads make each answer more certain. They do not help against systematic errors. Reads of a second technology are the best test.', at: 'fig-depth', one: true, see: 'Graph: depth' },
       { q: `Does assembly ${l} fit its own reads?`,
-        a: `${strong(pct(r.seen, 3))} of its different 21-mers are in the reads. ${r.qv === null ? 'No word is missing, so we found no sign of an error.' : `The quality value is ${strong(`QV ${fix(r.qv, 1)}`)}. This means about ${many(Math.max(1, Math.round(errors)), 'wrong base')} in ${num(g.length)} bases.`}`,
+        a: `${strong(pct(r.seen, 3))} of its different 21-mers are in the reads. ${r.qv === null ? 'No word is missing, so we found no sign of an error.' : `The quality value is ${strong(`QV ${fix(r.qv, 1)}`)}. This means about ${many(Math.max(1, Math.round(errors)), 'wrong base')} in ${num(g.length)} bases that the reads can show.`}`,
         more: 'A missing word can also come from a place that the reads do not cover.', at: 'fig-depth', one: true, see: 'Graph: depth' },
       { q: `Do the reads of genome ${l} support the differences?`,
         a: !j ? 'This pair does not align, so the reads cannot test a difference.' : sum ? `${strong(num(j.supported))} of ${many(sum, 'difference')} ${isAre(j.supported)} supported. ${j.contradicted ? `${strong(num(j.contradicted))} ${isAre(j.contradicted)} contradicted: here genome ${l} probably has an assembly error.` : `${strong('None')} is contradicted.`}` : 'There is no difference to test.',

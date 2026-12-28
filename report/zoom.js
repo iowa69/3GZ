@@ -102,7 +102,7 @@ PARTS.landscape = R => {
   function describe(k, v) {
     const p = P(k), a = cell(p.first, v.a), effect = v.orf >= 0 ? ` Protein ${num(v.orf + 1)}${v.type === SNP && v.codon ? `, codon ${num(v.codon)}: ${amino(v.aaFrom)} to ${amino(v.aaTo)}` : ''} (${effectWords(v)}).` : ' Outside predicted proteins.';
     const what = v.type === SNP ? `SNP at ${a}: base ${BASES[v.ref]} in genome ${p.first}, base ${BASES[v.alt]} in genome ${p.second}.` : `${v.type === INS ? 'Insertion' : 'Deletion'} at ${a}: ${many(v.length, 'base')} only in genome ${v.type === INS ? p.second : p.first}.${v.last > v.a ? ` The same change can also be written up to ${many(v.last - v.a, 'base')} to the right.` : ''}`;
-    const reads = [['readA', p.first], ['readB', p.second]].filter(([k]) => v[k]).map(([k, l]) => ` Reads of ${l}: ${VERDICT[v[k]]}${(v[k + 'Own'] ?? -1) >= 0 && (v[k + 'Other'] ?? -1) >= 0 ? ` (${v[k + 'Own']} show the own allele, ${v[k + 'Other']} the other)` : ''}.`).join('');
+    const reads = [['readA', p.first], ['readB', p.second]].filter(([k]) => v[k]).map(([k, l]) => ` Reads of ${l}: ${VERDICT[v[k]]}${(v[k + 'Own'] ?? -1) >= 0 && (v[k + 'Other'] ?? -1) >= 0 ? ` (${v[k + 'Own']} show its own allele, ${v[k + 'Other']} the other)` : ''}.`).join('');
     return what + effect + (v.zone ? ` Note: ${zoneWords(v.zone)}.` : '') + reads;
   }
 
@@ -213,7 +213,7 @@ PARTS.landscape = R => {
     const beyond = d => (rate >= 1 ? (d < 1 ? 1 : 0) : power(1 - rate, d));       // part of the distances above d, if chance alone places the SNPs
     edges.forEach((from, i) => { const to = i + 1 < edges.length ? edges[i + 1] - 1 : from < 4 ? from : (from - 1) * 2; rows.push({ from, to, value: g.filter(v => v >= from && v <= to).length, mark: g.length * (beyond(from - 1) - beyond(to)) }); });
     const near = middle(g), mean = sumOf(g) / g.length, close = rows.slice(0, 5), seen = sumOf(close.map(r => r.value)), chance = sumOf(close.map(r => r.mark)), label = r => (r.from === r.to ? String(r.from) : `${num(r.from)}-${num(r.to)}`);
-    return panel(`Distance to the next SNP: the median is ${many(near, 'base')}, the mean is ${fix(mean, 0)}`,
+    return panel(`Distance to the next SNP: the median is ${many(near, 'base')}, the mean is ${num(Math.round(mean))}`,
       `<span class="key"><i class="ring dark"></i>expected if chance alone places the SNPs</span> ${num(seen)} pairs are ${close[close.length - 1].to} bases apart or closer. By chance it would be ${num(chance)}.`,
       barChart({ items: rows.map((r, i) => ({ value: r.value, mark: r.mark, label: rows.length > 14 && i % 2 ? '' : num(r.from), fill: COLOR.diff, tip: `${label(r)} bases: ${many(r.value, 'pair')}, ${fix(r.mark, 1)} expected by chance` })), xTitle: 'Distance to the next SNP (bases). The number is the start of each group.', yTitle: 'Pairs of neighbouring SNPs', label: 'Distances between neighbouring SNPs' }), 'spacing', [['Distance (bases)', 'Pairs observed', 'Pairs expected by chance'], rows.map(r => [label(r), num(r.value), r.mark < 0.05 ? '<0.1' : fix(r.mark, 1)])]);
   }

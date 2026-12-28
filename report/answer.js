@@ -7,13 +7,15 @@ const pageParts = R => [['answer', 'The answer', 13], ['all-results', 'All resul
 
 PARTS.answer = R => {
   const { results, G, labels, three, pairNames, genome, P, isOpen, conclusion, speech, badge, shortName, explain } = R;
+  // "Genome C" and "A and B" stay on one line in the headline
+  const keep = t => t.replace(/(Genomes?) ([ABC])\b/g, '$1\u00a0$2').replace(/\b([ABC]) and ([ABC])\b/g, '$1\u00a0and\u00a0$2');
   // Each genome is a dot. Genomes of one group stand close to each other, in a frame.
   function picture() {
     const groups = conclusion.groups.length ? conclusion.groups : labels.map(l => [l]), pair = groups.find(g => g.length === 2), lone = pair && three ? labels.find(l => !pair.includes(l)) : null, all = groups.some(g => g.length === G.length);
-    const W = 520, H = three ? 288 : 176, at = !three ? { A: [80, 78], B: [440, 78] } : lone ? { [pair[0]]: [82, 58], [pair[1]]: [82, 214], [lone]: [440, 136] } : { A: [82, 58], B: [82, 214], C: [440, 136] };
+    const W = 430, H = three ? 288 : 166, right = 368, at = !three ? { A: [62, 78], B: [right, 78] } : lone ? { [pair[0]]: [74, 58], [pair[1]]: [74, 214], [lone]: [right, 136] } : { A: [74, 58], B: [74, 214], C: [right, 136] };
     let s = '';
     if (all) s += rect(6, 4, W - 12, H - 8, '#F3F6FA', '', `rx="26" stroke="${COLOR.soft}" stroke-width="2" stroke-dasharray="7 6"`);
-    else if (lone) s += rect(28, 4, 108, H - 8, '#F3F6FA', '', `rx="26" stroke="${COLOR.soft}" stroke-width="2" stroke-dasharray="7 6"`);
+    else if (lone) s += rect(20, 4, 108, H - 8, '#F3F6FA', '', `rx="26" stroke="${COLOR.soft}" stroke-width="2" stroke-dasharray="7 6"`);
     const words = pairNames.map(k => {
       const p = P(k), [x1, y1] = at[k[0]], [x2, y2] = at[k[1]], near = groups.some(g => g.includes(k[0]) && g.includes(k[1])), up = x1 === x2;
       const lines = !isOpen(k) ? ['too different to align', p.aai === null ? '' : `proteins: ${identityText(p.aai)}`] : p.sameLetters || p.sameCircle ? ['no difference', ''] : [many(p.snps, 'SNP'), `ANI ${identityText(p.ani)}`];
@@ -31,7 +33,7 @@ PARTS.answer = R => {
     return `<section id="answer" class="answer"><div class="topline"><p class="made">${PROGRAM} ${esc(results.version)}.${results.made ? ` Report made on ${esc(longDate(results.made))}.` : ''} Result checksum ${results.digest.slice(0, 12)}</p><div class="tools"><button data-all>Open all explanations</button><button data-every>Open all graphs and tables</button></div></div>
       <ul class="names">${G.map(g => `<li>${badge(g.label)} <span class="name">${esc(shortName(g.label))}</span> <span class="file">${esc(cutText(g.file, 60))}</span></li>`).join('')}</ul>
       ${results.warnings.length ? `<div class="note"><h2>Check your files first</h2><ul>${results.warnings.map(w => `<li>${esc(cutText(w.text, 400))}</li>`).join('')}</ul></div>` : ''}
-      <div class="verdict"><h1>${esc(conclusion.headline || 'The conclusion is missing in this report')}</h1><div class="verdict-words"><ul class="facts">${conclusion.sentences.map(t => `<li>${esc(t)}</li>`).join('')}</ul>${conclusion.headline ? `<p class="sure ${esc(conclusion.certainty)}"><b>How sure is this? ${sure[0]}.</b> ${speech(conclusion.certaintyWhy)}</p>` : ''}</div>
+      <div class="verdict"><h1>${esc(keep(conclusion.headline) || 'The conclusion is missing in this report')}</h1><div class="verdict-words"><ul class="facts">${conclusion.sentences.map(t => `<li>${esc(t)}</li>`).join('')}</ul>${conclusion.headline ? `<p class="sure ${esc(conclusion.certainty)}"><b>How sure is this? ${sure[0]}.</b> ${speech(conclusion.certaintyWhy)}</p>` : ''}</div>
       <figure id="fig-answer">${picture()}<div class="under">${button}</div></figure></div>${words}</section>`;
   } };
 };
