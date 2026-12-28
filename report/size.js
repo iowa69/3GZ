@@ -157,7 +157,7 @@ PARTS.size = R => {
     return `<div class="beside first">${wideTable('tab-size', 'Size and composition', '', [
       row('Name', g => esc(shortName(g.label))), row('Length (bases)', g => num(g.length)), row('Contigs', g => num(g.contigs.length)), row('N50 (bases)', g => num(g.n50)), row('Longest contig', g => num(contigs(g.label).lengths[0])), row('Shortest contig', g => num(contigs(g.label).lengths[g.contigs.length - 1])),
       row('GC content', g => gcText(g)), row('Repeated sequence', g => pct(g.repeated)), row('Predicted proteins', g => num(g.orfs)), row('Bases inside genes', g => pct(genes(g.label).covered / g.length)), row('SHA-256', g => `<code>${g.sha256.slice(0, 12)}</code>`)])}
-      <div>${wideTable('tab-bases', 'The four bases', '', [row('A', base(0)), row('C', base(1)), row('G', base(2)), row('T', base(3)), row('N', g => num(g.unknown) + (g.unknown ? '' : ' (no unknown letter)'))], { first: 'Base' })}
+      <div>${wideTable('tab-bases', 'The four bases, and unknown letters (N)', '', [row('A', base(0)), row('C', base(1)), row('G', base(2)), row('T', base(3)), row('N', g => num(g.unknown))], { first: 'Base' })}
       ${tableBlock('tab-size-pairs', three ? 'The difference in each pair' : 'The difference', '', [three ? 'Pair' : 'Genomes', 'Length (bases)', 'GC content (points)', 'Correlation of 4-base words'], pairNames.map(k => [pairBadges(k), num(Math.abs(genome(k[0]).length - genome(k[1]).length)), gcGap(k), correlationText(P(k).tetra)]))}</div></div>`;
   };
   const how = () => method(['We count the letters of each file. N50 is the contig length such that half of the assembly is in contigs of this length or longer. "Repeated sequence" is the part of the bases where no 21-mer is unique in its own genome.',
