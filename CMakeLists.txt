@@ -124,7 +124,8 @@ endif()
 include(FetchContent)
 FetchContent_Declare(fltk
   URL https://github.com/fltk/fltk/releases/download/release-1.4.5/fltk-1.4.5-source.tar.gz
-  URL_HASH SHA256=eede1fb2b8e9c2e581e77082e15252145855c79aad30070ee3b24aabe2f926f1)
+  URL_HASH SHA256=eede1fb2b8e9c2e581e77082e15252145855c79aad30070ee3b24aabe2f926f1
+  PATCH_COMMAND ${CMAKE_COMMAND} -P ${CMAKE_CURRENT_SOURCE_DIR}/packaging/fix_fltk.cmake)
 FetchContent_MakeAvailable(fltk)
 
 # ---------------------------------------------------------------- 3GZ

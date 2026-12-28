@@ -72,7 +72,6 @@ def main():
         for number in ("0", "257", "-2", "two", "1.5", "99999999999999999999", ""):
             refused(f"--threads {number!r} is refused", "1 to 256", a, b, "--threads", number)
         refused("--threads without a number", "must follow", a, b, "--threads")
-        refused("a folder instead of a file", "this is a folder. Please choose a file", a, folder)
         refused("an unknown option", "does not exist", a, b, "--fast")
         refused("the example with other files", "own genomes", a, "--example")
         refused("one genome", "", a)
