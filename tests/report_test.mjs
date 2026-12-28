@@ -371,7 +371,10 @@ async function testZoom({ name }, variants) {
   }
 }
 
-const limit = setTimeout(() => { console.log('FAIL  the test did not finish in 20 minutes'); child.kill(); clean(); process.exit(1); }, 1200000);
+// The browser must close before its folder can go
+async function end() { if (session) await call('DELETE', session, undefined, 20).catch(() => {}); clearTimeout(limit); child.kill(); server?.close(); clean(); }
+const limit = setTimeout(async () => { console.log('FAIL  the test did not finish in 20 minutes'); await end(); process.exit(1); }, 1200000);
+for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, async () => { await end(); process.exit(1); });      // Ctrl+C
 let started = false;
 try {
   testFunctions();
@@ -387,11 +390,7 @@ try {
     for (const report of reports) await testReport(report);
   }
 } catch (error) { failed++; console.log(`FAIL  ${error.message}${error.cause ? ` (${error.cause.message})` : ''}`); }
-finally {
-  if (session) await call('DELETE', session).catch(() => {});
-  clearTimeout(limit); child.kill(); server?.close();
-  clean();
-}
+finally { await end(); }
 if (!started && !failed) { console.log(`NOT TESTED  ${browser} did not start on this computer (4 times)`); process.exit(3); }
 console.log(failed ? `${failed} FAILED` : 'All passed.');
 process.exit(failed ? 1 : 0);
