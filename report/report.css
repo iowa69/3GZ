@@ -146,7 +146,7 @@ figcaption { margin-bottom: 10px; max-width: 80ch; }
 figcaption .key { font-weight: 400; margin-left: 10px; }
 svg { display: block; width: 100%; height: auto; overflow: visible; }
 svg text { font: 15px 'Atkinson Hyperlegible Next', Verdana, sans-serif; fill: var(--ink); }
-svg text.tick { font-size: 14px; fill: var(--soft); }
+svg text.tick { font-size: 14px; fill: var(--soft); } #fig-dots svg text.tick { font-size: 15px; }
 svg text.halo { paint-order: stroke; stroke: #fff; stroke-width: 4px; font-weight: 700; fill: var(--ink); }
 svg text.strong { font-weight: 700; fill: var(--ink); }
 svg text.axis { font-size: 16px; }
