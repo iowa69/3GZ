@@ -1,6 +1,14 @@
 ---------------------------------------------------------------------------
 FLTK 1.4.5 - the window, the buttons and the drawing (https://www.fltk.org)
 
+3GZ contains FLTK with one change, made on 2026-12-28. New Microsoft compilers
+have their own functions rint() and copysign(). So in the file FL/math.h the line
+    #  if (defined(_WIN32) || defined(CRAY)) && !defined(__MINGW32__)
+is now
+    #  if (defined(_WIN32) || defined(CRAY)) && !defined(__MINGW32__) && !defined(_MSC_VER)
+Everybody may use this change under the terms of the licence of FLTK, which
+follows here.
+
 FLTK License
                            December 11, 2001
 
@@ -531,6 +539,21 @@ necessary.  Here is a sample; alter the names:
   Ty Coon, President of Vice
 
 That's all there is to it!
+
+---------------------------------------------------------------------------
+XParseGeometry - a function inside FLTK (src/Fl_Screen_Driver.cxx)
+
+Copyright    Massachusetts Institute of Technology  1985, 1986, 1987
+
+Permission to use, copy, modify, distribute, and sell this software and its
+documentation for any purpose is hereby granted without fee, provided that
+the above copyright notice appear in all copies and that both that
+copyright notice and this permission notice appear in supporting
+documentation, and that the name of M.I.T. not be used in advertising or
+publicity pertaining to distribution of the software without specific,
+written prior permission.  M.I.T. makes no representations about the
+suitability of this software for any purpose.  It is provided "as is"
+without express or implied warranty.
 
 ---------------------------------------------------------------------------
 xutf8 - text functions inside FLTK

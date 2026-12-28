@@ -14,6 +14,7 @@
 #include <exception>
 #include <system_error>
 #include <thread>
+#include <tuple>
 #include <utility>
 
 #include "../engine/command.hpp"
@@ -26,7 +27,7 @@ namespace gz {
 
 namespace {
 
-constexpr int MARGIN = 32, WIDEST = 1040, HEADER = 50, SPACE = 20, PAD = 18;
+constexpr int MARGIN = 32, WIDEST = 1040, NARROWEST = 860, HEADER = 50, SPACE = 20, PAD = 18;
 
 bool endsWith(const std::string& name, const std::string& end) {   // end is in small letters
   if (name.size() < end.size()) return false;
@@ -75,6 +76,10 @@ std::vector<fs::path> droppedFiles(const std::string& text) {
   return out;
 }
 
+bool sameInputs(const std::vector<Input>& x, const std::vector<Input>& y) {
+  return std::equal(x.begin(), x.end(), y.begin(), y.end(), [](const Input& a, const Input& b) { return a.fasta == b.fasta && a.reads == b.reads; });
+}
+
 std::string shortened(const std::string& text, std::size_t most) {   // some warnings contain a very long name
   if (text.size() <= most) return text;
   while (most > 0 && (static_cast<unsigned char>(text[most]) & 0xC0) == 0x80) most--;   // not inside a letter
@@ -99,8 +104,9 @@ void Card::arrange() {
 }
 
 void Card::refresh() {
-  std::string tip = textOf(files.fasta);
-  for (const fs::path& file : files.reads) tip += "\n" + textOf(file);
+  std::string tip, text = textOf(files.fasta);
+  for (const fs::path& file : files.reads) text += "\n" + textOf(file);
+  for (const char c : text) tip += c == '@' ? "@@" : std::string(1, c);   // FLTK draws a symbol for a single @
   copy_tooltip(tip.empty() ? nullptr : tip.c_str());
   if (files.fasta.empty() && files.reads.empty()) remove.hide(); else remove.show();
   redraw();
@@ -127,6 +133,7 @@ void Card::drawFile(int top, const std::string& name, const std::string& size, F
 
 void Card::draw() {
   const bool full = !files.fasta.empty();
+  const auto name = [this](std::size_t i) { return i < names.size() ? names[i] : ""; };   // without memory, refresh() can fail before it sets the names
   const Fl_Color ground = wrong ? ALARM : drop ? PALE : PAPER;
   fl_rectf(x(), y(), w(), h(), PAPER);
   drawBox(x(), y(), w(), h(), {12, ground, wrong ? DIFFERENT : genomeColour(letter), 3}, PAPER, !full && !wrong);
@@ -135,15 +142,15 @@ void Card::draw() {
   fl_color(INK);
   const std::string title = std::string("Genome ") + letter;
   fl_draw(title.c_str(), x() + PAD + 40, y() + PAD + 21);
-  if (full) drawFile(y() + PAD + 34, fileName(files.fasta), sizeText(bytesOf(files.fasta)), BOLD, INK);
+  if (full) drawFile(y() + PAD + 34, name(0), sizeText(bytesOf(files.fasta)), BOLD, INK);
   else drawFile(y() + PAD + 34, letter == 'C' ? "No assembly yet (optional)" : "No assembly yet", "", PLAIN, SOFT);
   const int below = choose.y() + choose.h() + 5;
   if (files.reads.empty()) drawFile(below, "No reads (optional)", "", PLAIN, SOFT);
   else {
-    std::string names;
+    std::string all;
     u64 bytes = 0;
-    for (const fs::path& file : files.reads) { names += (names.empty() ? "" : ", ") + fileName(file); bytes += bytesOf(file); }
-    drawFile(below, names, sizeText(bytes), PLAIN, INK);
+    for (std::size_t i = 0; i < files.reads.size(); i++) { all += (i ? ", " : "") + name(i + 1); bytes += bytesOf(files.reads[i]); }
+    drawFile(below, all, sizeText(bytes), PLAIN, INK);
   }
   for (Button* button : {&choose, &reads, &remove}) { button->behind(ground); draw_child(*button); }
 }
@@ -194,11 +201,7 @@ namespace {
 std::vector<fs::path> askWithDialog(Fl_Native_File_Chooser::Type type, const char* title, const char* filter, const std::string& name) {
   Fl_Native_File_Chooser dialog(type);
   dialog.title(title);
-  std::string filters = filter;
-#ifdef __APPLE__
-  filters += "\nAll files\t*";                           // the dialogs of the other systems have this line already
-#endif
-  if (*filter) dialog.filter(filters.c_str());
+  if (*filter) dialog.filter(filter);                    // each system adds the line for all files itself
   if (!name.empty()) dialog.preset_file(name.c_str());
   dialog.options(Fl_Native_File_Chooser::SAVEAS_CONFIRM | Fl_Native_File_Chooser::NEW_FOLDER | Fl_Native_File_Chooser::PREVIEW);
   std::vector<fs::path> out;
@@ -215,8 +218,8 @@ Window::Window(bool openThem)
       cards{{Card('A'), Card('B'), Card('C')}},
       compareButton("Compare the genomes", Button::PRIMARY, 19), exampleButton("Open the example", Button::NORMAL, 19), hint(17, SOFT),
       step(19, INK, PAPER, BOLD), seconds(16, INK), stopButton("Stop", Button::NORMAL, 16),
-      answerTitle(28, INK, PAPER, BOLD), answerSentence(17, INK),
-      trio(17, INK), meaning(15, SOFT), warningTitle(18, INK, NOTE, BOLD), warnings(16, INK, NOTE), savedText(16, SOFT),
+      answerTitle(28, INK, PAPER, BOLD),
+      certainty(17, INK), more(17, INK), meaning(15, SOFT), warningTitle(18, INK, NOTE, BOLD), warnings(16, INK, NOTE), savedText(16, SOFT),
       openButton("Open the report", Button::PRIMARY, 17), saveAsButton("Save the report as...", Button::NORMAL, 17), listsButton("Save the lists (TSV, VCF)...", Button::NORMAL, 17), againButton("New comparison", Button::LINK, 17),
       helpTitle(22, INK, PAPER, BOLD), help{{Text(16, INK), Text(16, INK), Text(16, INK), Text(16, INK)}},
       bottom(0, 0, 10, 10), openReports(openThem) {
@@ -228,11 +231,10 @@ Window::Window(bool openThem)
   page.type(Fl_Scroll::VERTICAL);
   styleScrollbar(page);
   resizable(this);
-  size_range(860, 480);
 
   title.say("Are these genomes the same?");
   lead.say("3GZ compares two or three assemblies, and no more. It zooms from the whole genome down to each SNP. Your files stay on this computer.");
-  meaning.say("ANI = average nucleotide identity of the aligned bases. AAI = average amino acid identity of the predicted proteins. SNPs and indels are counted in the aligned part. A structural difference has 50 bases or more, so a long indel is in both columns. The small graph shows the first genome of the pair from its start to its end. Plum bars: SNPs per 1,000 aligned bases. Each graph has its own scale, and the number is the value of its highest bar. The line below is grey where the genomes align. Where less than half of the bases align, it has the genome colour, and there is no bar.");
+  meaning.rich("#How to read the table.# ANI = average nucleotide identity of the aligned bases. AAI = average amino acid identity of the predicted proteins. SNPs and indels are counted in the aligned part. A small indel has fewer than 50 bases. A structural difference has 50 bases or more: an extra, missing, replaced, inverted or moved piece. The small graph shows the first genome of the pair from its start to its end. Plum bars: SNPs per 1,000 aligned bases. Each graph has its own scale, and the number is the value of its highest bar. The line below is grey where the genomes align. Where less than half of the bases align, it has the genome colour, and there is no bar.");
   warningTitle.say("Check your files first");
   helpTitle.say("Which files do I need?");
   help[0].rich("#FASTA (needed).# The assembled genome. At NCBI, open the genome page, choose Download, and select \"Genome sequences (FASTA)\". The file name often ends in .fna. A .gz file is fine. A .zip file must be unzipped first.");
@@ -245,7 +247,8 @@ Window::Window(bool openThem)
       case ASK_ASSEMBLY: return askWithDialog(Fl_Native_File_Chooser::BROWSE_FILE, "Choose an assembly (FASTA)", "FASTA\t*.{fna,fa,fasta,fas,gz,txt}", "");
       case ASK_READS: return askWithDialog(Fl_Native_File_Chooser::BROWSE_MULTI_FILE, "Choose the reads (FASTQ). You can choose several files", "FASTQ\t*.{fastq,fq,gz,txt}", "");
       case ASK_REPORT: return askWithDialog(Fl_Native_File_Chooser::BROWSE_SAVE_FILE, "Save the report", "", name);
-      default: return askWithDialog(Fl_Native_File_Chooser::BROWSE_SAVE_DIRECTORY, "Choose a place. 3GZ makes a new folder there for the lists", "", "");
+      // Not BROWSE_SAVE_DIRECTORY: on a Mac and in KDE it asks for the name of a new file.
+      default: return askWithDialog(Fl_Native_File_Chooser::BROWSE_DIRECTORY, "Choose a place. 3GZ makes a new folder there for the lists", "", "");
     }
   };
 
@@ -267,8 +270,7 @@ Window::Window(bool openThem)
     });
   }
   compareButton.callback([](Fl_Widget*, void* w) {
-    std::vector<Input> inputs;
-    for (const Card& card : static_cast<Window*>(w)->cards) if (!card.files.fasta.empty()) inputs.push_back(card.files);
+    std::vector<Input> inputs = static_cast<Window*>(w)->chosen();
     if (inputs.size() >= 2) static_cast<Window*>(w)->start(std::move(inputs));
   }, this);
   exampleButton.callback([](Fl_Widget*, void* w) { static_cast<Window*>(w)->start({}); }, this);
@@ -289,24 +291,42 @@ Window::Window(bool openThem)
   int X, Y, W, H;
   Fl::screen_work_area(X, Y, W, H);
   size(std::min(1104, W - 20), std::min(800, H - 50));
+  size_range(std::min(860, w()), std::min(480, h()));    // a small screen with large letters has less room than that
   position(X + (W - w()) / 2, Y + std::max(30, (H - h()) / 2));
   refresh();
+  Fl::add_check(tellFailure, this);
 }
 
-Window::~Window() { Fl::remove_timeout(tick, this); }
+Window::~Window() {
+  Fl::remove_check(tellFailure, this);
+  Fl::remove_timeout(addWaiting, this);
+  Fl::remove_timeout(tick, this);
+}
 
 void Window::resize(int X, int Y, int W, int H) {
   const bool changed = W != w() || H != h();
   Fl_Double_Window::resize(X, Y, W, H);
-  if (changed) arrange();
+  if (changed) guarded([this] { arrange(); });
+}
+
+void Window::draw() {
+  const auto before = fl_clip_region();
+  guarded([&] {
+    try { Fl_Double_Window::draw(); }
+    catch (...) {                                        // FLTK has a small stack of clip regions: take away what is left there
+      for (int i = 0; i < 10 && fl_clip_region() != before; i++) fl_pop_clip();
+      throw;
+    }
+  });
 }
 
 void Window::arrange() {
   header.resize(0, 0, w(), HEADER);
-  const int before = page.yposition();
+  const int before = page.yposition(), sideways = page.xposition();
   page.scroll_to(0, 0);
   page.resize(0, HEADER, w(), h() - HEADER);
-  const int width = std::min(WIDEST, w() - 2 * MARGIN), left = (w() - width) / 2;
+  const int whole = std::max(w(), NARROWEST), width = std::min(WIDEST, whole - 2 * MARGIN), left = (whole - width) / 2;
+  page.type(whole > w() ? Fl_Scroll::BOTH : Fl_Scroll::VERTICAL);   // the cards and the table need some room. In a very small window, the page also moves sideways
   int top = HEADER;
 
   const auto place = [&](Text& text, int space) { if (!text.visible()) return; const int height = text.need(width); text.resize(left, top, width, height); top += height + space; };
@@ -323,16 +343,18 @@ void Window::arrange() {
     top += height;
   };
 
-  zoom.resize(0, top, w(), 46);
-  top += 46 + 18;
+  // On a small screen, or with large letters, the buttons below the cards are more important than the picture.
+  const bool low = h() < 540;
+  if (low) zoom.hide(); else { zoom.show(); zoom.resize(0, top, whole, 46); top += 46; }
+  top += low ? 10 : 18;
   place(title, 4);
-  place(lead, 16);
+  place(lead, low ? 10 : 16);
   const int cardWidth = (width - 2 * SPACE) / 3, cardHeight = cards[0].need(cardWidth);
   for (std::size_t i = 0; i < 3; i++) {
     cards[i].Fl_Widget::resize(left + int(i) * (cardWidth + SPACE), top, cardWidth, cardHeight);
     cards[i].arrange();
   }
-  top += cardHeight + 16;
+  top += cardHeight + (low ? 10 : 16);
   if (message.visible()) {
     message.Fl_Widget::resize(left, top, width, message.need(width));
     message.arrange();
@@ -352,14 +374,13 @@ void Window::arrange() {
   }
   if (haveResult) {
     top += 8;
-    place(answerTitle, 4);
-    place(answerSentence, 10);
+    place(answerTitle, 10);
     for (GenomeLine& line : genomeLines) if (line.visible()) { line.resize(left, top, width, GenomeLine::HEIGHT); top += GenomeLine::HEIGHT; }
     top += 10;
     table.resize(left, top, width, table.need(width));
     top += table.h() + 12;
-    place(trio, 6);
-    place(meaning, 14);
+    place(certainty, more.visible() ? 6 : 14);
+    place(more, 14);
     if (warnings.visible()) {
       warningTitle.resize(left + 20, top + 12, width - 40, warningTitle.need(width - 40));
       warnings.resize(left + 20, warningTitle.y() + warningTitle.h() + 2, width - 40, warnings.need(width - 40));
@@ -368,7 +389,8 @@ void Window::arrange() {
     }
     row({&openButton, &saveAsButton, &listsButton, &againButton});
     top += 4;
-    place(savedText, 16);
+    place(savedText, 10);
+    place(meaning, 16);
   }
   top += 10;
   place(helpTitle, 6);
@@ -377,19 +399,28 @@ void Window::arrange() {
   top += 16;
 
   page.init_sizes();
-  page.scroll_to(0, std::clamp(before, 0, std::max(0, top - HEADER - page.h())));
+  page.scroll_to(std::clamp(sideways, 0, whole - w()), std::clamp(before, 0, std::max(0, top - HEADER - page.h())));
   redraw();
 }
 
 void Window::refresh() {
   const Advice advice = nextStep();
   if (!advice.problem.empty() && !running && message.text().empty()) say(advice.problem);
+  std::vector<fs::path> files;
+  for (const Card& card : cards) { files.push_back(card.files.fasta); files.insert(files.end(), card.files.reads.begin(), card.files.reads.end()); }
+  const std::vector<std::string> names = shownNames(files);
+  auto next = names.begin();
   for (Card& card : cards) {
+    const auto end = next + 1 + std::ptrdiff_t(card.files.reads.size());
+    card.names.assign(next, end);
+    next = end;
     card.refresh();
     if (running) card.deactivate(); else card.activate();
-    const auto isAbout = [this](const fs::path& file) { return !file.empty() && message.visible() && message.text().rfind(fileName(file) + ":", 0) == 0; };
-    card.mark(false, isAbout(card.files.fasta) || std::any_of(card.files.reads.begin(), card.files.reads.end(), isAbout));
+    const auto isAbout = [this](const std::string& name) { return !name.empty() && message.visible() && message.text().rfind(name + ":", 0) == 0; };
+    card.mark(false, std::any_of(card.names.begin(), card.names.end(), isAbout));
   }
+  // The answer stays when the user chooses other files. Then its title says that it is not about them.
+  answerTitle.say((used.empty() ? "The example: " : sameInputs(used, chosen()) ? "" : "Last comparison: ") + outcome.answer.headline);
   if (advice.ready) compareButton.activate(); else compareButton.deactivate();
   hint.say(advice.hint);
   if (stopping) stopButton.deactivate(); else stopButton.activate();
@@ -397,15 +428,20 @@ void Window::refresh() {
   visible(!running, {&compareButton, &exampleButton});
   visible(!running && !advice.hint.empty(), {&hint});
   visible(running, {&step, &progress, &seconds, &stopButton});
-  visible(haveResult, {&answerTitle, &table, &meaning, &openButton, &saveAsButton, &listsButton, &againButton, &savedText});
-  visible(haveResult && !answerSentence.text().empty(), {&answerSentence});
-  visible(haveResult && !trio.text().empty(), {&trio});
+  visible(haveResult, {&answerTitle, &table, &certainty, &meaning, &openButton, &saveAsButton, &listsButton, &againButton, &savedText});
+  visible(haveResult && !more.text().empty(), {&more});
   visible(haveResult && !warnings.text().empty(), {&warningPanel, &warningTitle, &warnings});
   for (std::size_t i = 0; i < 3; i++) visible(haveResult && i < outcome.answer.genomes.size(), {&genomeLines[i]});
   arrange();
 }
 
 void Window::say(const std::string& text, const std::string& details) { message.say(text, details); }
+
+std::vector<Input> Window::chosen() const {
+  std::vector<Input> out;
+  for (const Card& card : cards) if (!card.files.fasta.empty()) out.push_back(card.files);
+  return out;
+}
 
 // What the user should do next. A problem stays in the window until it is solved.
 Window::Advice Window::nextStep() const {
@@ -463,7 +499,10 @@ void Window::add(const std::vector<fs::path>& files, int card, Kind kind) {
     else list.push_back(file);
   }
   refresh();
-  if (notes.empty()) return;
+  if (notes.empty()) {                                   // the next button can be below the visible part
+    if (compareButton.active()) reveal(compareButton, hint);
+    return;
+  }
   std::string all;
   for (std::size_t i = 0; i < notes.size() && i < 3; i++) all += (i ? " " : "") + notes[i];
   say(all);
@@ -471,9 +510,21 @@ void Window::add(const std::vector<fs::path>& files, int card, Kind kind) {
   reveal(message, message);
 }
 
+// macOS sends each file of a drop alone. Reads can only find their genome if we see all files together, so we wait until no more come.
+void Window::addSoon(const fs::path& file) {
+  waiting.push_back(file);
+  Fl::remove_timeout(addWaiting, this);
+  Fl::add_timeout(0.3, addWaiting, this);
+}
+
+void Window::addWaiting(void* self) {
+  Window& w = *static_cast<Window*>(self);
+  if (!w.running && !w.waiting.empty()) w.guarded([&] { w.add(std::exchange(w.waiting, {})); });   // during a run: finish() does it
+}
+
 // A message about the last click. The message box can be outside the visible part of the page, so we go there.
-void Window::tell(const std::string& text) {
-  say(text);
+void Window::tell(const std::string& text, const std::string& details) {
+  say(text, details);
   refresh();
   reveal(message, message);
 }
@@ -522,26 +573,32 @@ void Window::start(std::vector<Input> inputs) {
   say("");
   used = inputs;
   outcome = {};                                          // the last result needs much memory
-  haveResult = stopping = warnedNotSaved = false;
+  listsFolder.clear();
+  haveResult = stopping = warnedNotSaved = warnedRunning = false;
   latest = {};
   step.say("Starting");
   progress.part(0);
   seconds.say("0 s.");
   begin = lastNews = std::chrono::steady_clock::now();
+  Fl::add_timeout(0.1, tick, this);
   running = true;
   try { work.start(std::move(inputs)); }
-  catch (const std::exception& e) { running = false; say(std::string("3GZ cannot start the comparison: ") + e.what() + ". Close other programs, and try again."); }
+  catch (const std::exception& e) {
+    running = false;
+    Fl::remove_timeout(tick, this);
+    say(std::string("3GZ cannot start the comparison: ") + e.what() + ". Close other programs, and try again.");
+  }
   refresh();
   if (!running) return;
   stopButton.take_focus();
   reveal(step, stopButton);
-  Fl::add_timeout(0.1, tick, this);
 }
 
 void Window::tick(void* self) {
   Window& window = *static_cast<Window*>(self);
-  window.showNews();
-  if (window.work.ended()) window.finish(); else Fl::repeat_timeout(0.1, tick, self);
+  if (!window.work.ended()) Fl::repeat_timeout(0.1, tick, self);   // first of all: without it the window never sees the end
+  else { window.guarded([&] { window.finish(); }); return; }
+  window.guarded([&] { window.showNews(); });
 }
 
 void Window::showNews() {
@@ -558,42 +615,63 @@ void Window::showNews() {
   const auto passed = [&](auto since) { return std::chrono::duration_cast<std::chrono::seconds>(now - since).count(); };
   std::string text = std::to_string(passed(begin)) + " s.";
   if (stopping) text += " Stopping.";
+  else if (!waiting.empty()) text += " 3GZ adds your new files after this comparison.";
   else if (passed(lastNews) >= 60) text += " This step takes longer than usual. Large or distant genomes need more time. You can wait, or stop.";
   else text += " You can use other programs while 3GZ works.";
   if (text != seconds.text()) seconds.say(text);
 }
 
+// Most likely the memory of the computer is full. The engine has almost all of it, so the comparison must stop first.
+void Window::failed() {
+  failure = std::current_exception();
+  if (running) { stopping = true; work.stop(); }
+}
+
+void Window::tellFailure(void* self) {
+  Window& w = *static_cast<Window*>(self);
+  if (!w.failure || w.running) return;                   // during a run: finish() says it, when the memory is free again
+  w.guarded([&] {
+    const auto [text, details] = w.wordsFor(Outcome::of(std::exchange(w.failure, nullptr)));
+    w.tell(text, details);
+  });
+}
+
+std::pair<std::string, std::string> Window::wordsFor(const Outcome& o) const {
+  if (o.kind == Outcome::STOPPED) return {"The comparison was stopped.", ""};
+  if (o.kind == Outcome::REFUSED) return {o.text, ""};
+  if (o.kind == Outcome::NO_MEMORY) return {"This computer does not have enough free memory for these genomes. Close other programs, and try again. Your files are not damaged.", ""};
+  std::string details = std::string(FULL_NAME) + " " + VERSION + ", step " + std::to_string(latest.step) + " of " + std::to_string(latest.steps) + ": " + latest.text + "\nSystem: " + SYSTEM_NAME + ", " + std::to_string(std::thread::hardware_concurrency()) + " threads\n";
+  if (used.empty()) details += "Genomes: the example\n";
+  for (std::size_t i = 0; i < used.size(); i++) {
+    details += "Genome " + std::string(1, char('A' + i)) + ": " + fileName(used[i].fasta) + " (" + std::to_string(bytesOf(used[i].fasta)) + " bytes)";
+    for (const fs::path& file : used[i].reads) details += ", " + fileName(file) + " (" + std::to_string(bytesOf(file)) + " bytes)";
+    details += "\n";
+  }
+  return {"3GZ stopped because of an error inside 3GZ. This is our mistake, not yours. Your files are not damaged. Please copy the text below and send it to your professor.", details + "Error: " + o.text};
+}
+
 void Window::finish() {
   outcome = work.take();
   running = stopping = false;
+  if (failure && outcome.kind == Outcome::STOPPED) outcome = Outcome::of(failure);   // the window stopped it, not the user
+  failure = nullptr;
+  std::string late;                                      // files that came during the run: first their cards, then the result, so that its message stays
+  if (!waiting.empty()) { add(std::exchange(waiting, {})); if (message.visible()) late = message.text(); }
   std::string text, details;
-  if (outcome.kind == Outcome::STOPPED) text = "The comparison was stopped.";
-  else if (outcome.kind == Outcome::REFUSED) text = outcome.text;
-  else if (outcome.kind == Outcome::FAILED) {
-    text = "3GZ stopped because of an error inside 3GZ. This is our mistake, not yours. Your files are not damaged. Please copy the text below and send it to your professor.";
-    details = std::string(FULL_NAME) + " " + VERSION + ", step " + std::to_string(latest.step) + " of " + std::to_string(latest.steps) + ": " + latest.text + "\nSystem: " + SYSTEM_NAME + ", " + std::to_string(std::thread::hardware_concurrency()) + " threads\n";
-    if (used.empty()) details += "Genomes: the example\n";
-    for (std::size_t i = 0; i < used.size(); i++) {
-      details += "Genome " + std::string(1, char('A' + i)) + ": " + fileName(used[i].fasta) + " (" + std::to_string(bytesOf(used[i].fasta)) + " bytes)";
-      for (const fs::path& file : used[i].reads) details += ", " + fileName(file) + " (" + std::to_string(bytesOf(file)) + " bytes)";
-      details += "\n";
-    }
-    details += "Error: " + outcome.text;
-  } else {
+  if (outcome.kind != Outcome::FINISHED) std::tie(text, details) = wordsFor(outcome);
+  else {
     haveResult = true;
     const Answer& answer = outcome.answer;
-    const bool two = answer.pairs.size() == 1;
-    answerTitle.say(two ? answer.pairs[0].headline : "The answer for each pair of genomes");
-    answerSentence.say(two ? answer.pairs[0].sentence : "");
     for (std::size_t i = 0; i < answer.genomes.size(); i++) genomeLines[i].show(answer.genomes[i]);
     table.show(answer.pairs);
-    trio.say(answer.trio);
+    certainty.rich("#How sure are we? " + answer.certainty + ".# " + answer.certaintyWhy);   // our own words, without names from files
+    more.say(answer.more);
     std::string list;
     for (const std::string& warning : answer.warnings) list += (list.empty() ? "" : " ") + shortened(warning, 400);
     warnings.say(list);
-    if (outcome.saved.empty()) text = "The report is ready, but 3GZ cannot save it in your documents. " + outcome.problem + " Please use \"Save the report as...\" and choose another place.";
+    text = notSaved();
   }
-  say(text, details);
+  say(text + (text.empty() || late.empty() ? "" : " ") + late, details);
   refresh();
   if (!haveResult) {
     (compareButton.active() ? compareButton : exampleButton).take_focus();
@@ -608,9 +686,18 @@ void Window::finish() {
   if (outcome.saved.empty()) saveReportAs(); else openReport();
 }
 
+std::string Window::notSaved() const {
+  if (!outcome.saved.empty()) return "";
+  return "The report is ready, but 3GZ cannot save it in your documents. " + outcome.problem + " Please use \"Save the report as...\" and choose another place.";
+}
+
 void Window::showSaved() {
-  if (outcome.saved.empty()) { savedText.say("The report is not saved yet."); openButton.deactivate(); }
-  else { savedText.say("The report is saved: " + textOf(outcome.saved.filename()) + " in the folder " + textOf(outcome.saved.parent_path()) + ". It is complete: it opens without 3GZ and without the FASTA files."); openButton.activate(); }
+  std::string text = "The report is not saved yet.";
+  // The system does not tell us if a browser really opened, so this sentence is always there.
+  if (!outcome.saved.empty()) text = "The report is saved: " + textOf(outcome.saved.filename()) + " in the folder " + textOf(outcome.saved.parent_path()) + ". If your browser does not open, open this file yourself.";
+  if (!listsFolder.empty()) text += " The lists are saved in the new folder " + textOf(listsFolder) + ". The .tsv files open in Excel or R. The .vcf files are for genome browsers and other tools.";
+  savedText.say(text);
+  if (outcome.saved.empty()) openButton.deactivate(); else openButton.activate();
   arrange();
 }
 
@@ -636,7 +723,7 @@ void Window::saveReportAs() {
   }
   const bool first = outcome.saved.empty();
   try { saveFile(place[0], outcome.report); }
-  catch (const std::exception& e) { tell(std::string(e.what()) + " Please choose another place."); return; }
+  catch (const InputError& e) { tell(std::string(e.what()) + " Please choose another place."); return; }
   outcome.saved = place[0];
   say("");
   refresh();
@@ -652,13 +739,14 @@ void Window::saveListsIn() {
   name.replace(0, std::string("3GZ-report").size(), "3GZ-lists");
   fl_cursor(FL_CURSOR_WAIT);
   try {
-    const fs::path folder = saveLists(*outcome.comparison, place[0], name);
-    say("");
+    listsFolder = saveLists(*outcome.comparison, place[0], name);
+    say(notSaved());
     refresh();
-    savedText.say("The lists are saved in the new folder " + textOf(folder) + ". The .tsv files open in Excel or R. The .vcf files are for genome browsers and other tools.");
-    arrange();
+    showSaved();
     reveal(openButton, savedText);
-  } catch (const std::exception& e) { tell(std::string(e.what()) + " Please choose another place."); }
+  }
+  catch (const InputError& e) { tell(std::string(e.what()) + " Please choose another place."); }
+  catch (...) { fl_cursor(FL_CURSOR_DEFAULT); throw; }
   fl_cursor(FL_CURSOR_DEFAULT);
 }
 
@@ -666,6 +754,7 @@ void Window::startAgain() {
   if (!mayLoseReport()) return;
   for (Card& card : cards) card.files = {};
   outcome = {};
+  listsFolder.clear();
   haveResult = false;
   say("");
   refresh();
@@ -681,6 +770,11 @@ bool Window::mayLoseReport() {
 }
 
 void Window::close() {
+  if (running && !stopping && !warnedRunning && std::chrono::steady_clock::now() - begin > std::chrono::seconds(10)) {
+    warnedRunning = true;                                // one wrong click must not lose the work of some minutes
+    tell("The comparison is still running. If you do not need its result, close 3GZ again.");
+    return;
+  }
   if (!running && !mayLoseReport()) return;
   work.stop();                                           // the destructor waits until the thread has ended
   hide();
@@ -691,11 +785,16 @@ void Window::close() {
 // FLTK sends "drop" to the widget below the mouse. When the user releases the button, a normal mouse event can come first and
 // change that widget, for example to a button. Then the drop would be lost. So here it always goes to the window.
 static int dispatch(int event, Fl_Window* window) {
-  if ((event == FL_DND_RELEASE || event == FL_DND_LEAVE) && dynamic_cast<Window*>(window)) Fl::belowmouse(window);
-  return Fl::handle_(event, window);
+  auto* const ours = dynamic_cast<Window*>(window);
+  if (!ours) return Fl::handle_(event, window);
+  if (event == FL_DND_RELEASE || event == FL_DND_LEAVE) Fl::belowmouse(window);
+  int used = 1;
+  ours->guarded([&] { used = Fl::handle_(event, window); });
+  return used;
 }
 
 void prepareWindows() {
+  keepMemorySmall();
   Fl::event_dispatch(dispatch);
   Fl::scrollbar_size(14);
   Fl::visible_focus(1);
@@ -714,11 +813,12 @@ int openWindow(const std::vector<fs::path>& files) {
 #ifdef __APPLE__
   static Window* receiver;                               // macOS sends each file that is dropped on the icon as an event
   receiver = &window;
-  fl_open_callback([](const char* file) { receiver->add({pathOf(file)}); });
+  fl_open_callback([](const char* file) { receiver->guarded([&] { receiver->addSoon(pathOf(file)); }); });
 #endif
   window.show();
   if (!files.empty()) window.add(files);
-  return Fl::run();
+  while (Fl::first_window()) window.guarded([] { Fl::wait(); });
+  return 0;
 }
 
 }  // namespace gz

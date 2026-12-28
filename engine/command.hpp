@@ -10,17 +10,17 @@
 namespace gz {
 
 // Runs one command. Arguments are UTF-8, without the name of the program. Results go to files and to standard output,
-// messages to standard error. Returns the exit code: 0 = done, 2 = the input was refused, 3 = an unexpected problem.
+// messages to standard error. Returns the exit code: 0 = done, 2 = the input was refused, 3 = not enough memory or an
+// unexpected problem, 130 = stopped with Ctrl+C. If the work ends early, no old result is changed, and no unfinished file is left.
 int runCommand(const std::vector<std::string>& utf8Arguments);
 
 // The example genomes are inside the program. The build makes the file that defines this function.
 struct ExampleFile { const char* name; const unsigned char* data; std::size_t size; };
 std::vector<ExampleFile> exampleFiles();
 
-// Writes the example genomes into a folder that exists, and returns them as input for compareGenomes().
-std::vector<Input> writeExamples(const std::filesystem::path& folder);
+std::vector<Input> exampleInputs();                      // the example as input for compareGenomes(). It stays in memory
 
-// Writes a complete file or nothing: first under a temporary name, then with its real name.
+// Writes a complete file or nothing: first as NAME.3GZ-part, then with its real name.
 // Throws InputError "NAME: this file cannot be written (reason)."
 void saveFile(const std::filesystem::path& file, const std::string& text);
 

@@ -8,6 +8,10 @@
 #include <array>
 #include <filesystem>
 #include <map>
+#include <span>
+#if defined(_MSC_VER) && defined(_M_X64)
+#include <xmmintrin.h>
+#endif
 
 #include "core.hpp"
 #include "settings.hpp"
@@ -17,17 +21,40 @@ namespace gz {
 using Seq = std::vector<u8>;
 constexpr u8 UNKNOWN = 4, WALL = 5;
 
+// Asks the processor to load this place now, because we need it soon. Most of the time of a large table is
+// waiting for memory; with a batch of requests we wait only once. This never changes a result.
+inline void prefetch(const void* place) {
+#if defined(__GNUC__) || defined(__clang__)
+  __builtin_prefetch(place);
+#elif defined(_MSC_VER) && defined(_M_X64)
+  _mm_prefetch(static_cast<const char*>(place), _MM_HINT_T0);
+#else
+  static_cast<void>(place);
+#endif
+}
+
 // ---------------------------------------------------------------- files (gzip.cpp, fasta.cpp)
 
 struct Warning { std::string code, text; };
 using Warnings = std::vector<Warning>;
 
+std::string fileName(const std::filesystem::path& file);  // the last part of the path, as UTF-8
+// The names of files for the user: without folders. Many programs always write the same name, so files with the same name get one folder in front:
+// the nearest one that is different for all of them, "sample1/contigs.fasta" and "sample2/contigs.fasta". An empty path has an empty name.
+std::vector<std::string> shownNames(const std::vector<std::filesystem::path>& files);
+
+struct SourceFile {
+  std::filesystem::path path;
+  std::string name;                                      // from shownNames(), for messages and for the report
+  std::span<const u8> memory = {};                       // the bytes of the file, if they are already in memory. Then path is not used
+};
+
 // Sends the plain bytes of a file to sink, piece by piece, gzip or not (the content decides, not the name).
 // All gzip members are read, and each CRC-32 and size is checked. sink returns false when it has enough data.
 // Throws InputError "NAME: reason" for a missing, empty, cut or damaged file.
-void readPlain(const std::filesystem::path& file, const std::function<bool(const u8* data, std::size_t size)>& sink);
+void readPlain(const SourceFile& file, const std::function<bool(const u8* data, std::size_t size)>& sink);
+void mustBeFile(const SourceFile& file);                 // throws InputError "NAME: reason" for a folder, a pipe or a missing file
 
-std::string fileName(const std::filesystem::path& file);  // the last part of the path, as UTF-8
 // Looks at the first bytes and explains the most common wrong files (ZIP, GenBank, web page, reads instead of a genome ...).
 void checkFileKind(const std::string& name, const u8* head, std::size_t size, bool wantReads);
 std::string showByte(u8 c);                              // a byte in an error message
@@ -43,12 +70,13 @@ struct Genome {
   std::string file, title;
   std::vector<Contig> contigs;
   Seq seq, reverse;                                      // reverse = reverse complement of seq
+  std::vector<std::pair<int, char>> ambiguous;           // position and letter of each R, Y, K, M, S, W, B, D, H or V, sorted. seq has only UNKNOWN there
   int length = 0, known = 0, unknown = 0, n50 = 0;
   std::array<int, 4> count{};                            // A C G T
   int contigAt(int p) const;                             // index of the contig that holds position p
 };
 
-Genome readGenome(const std::filesystem::path& file, char label, Warnings& warnings, Run& run);
+Genome readGenome(const SourceFile& file, char label, Warnings& warnings, Run& run);
 Seq reverseComplement(const u8* seq, std::size_t size);
 std::string letters(const Seq& seq, int from, int to);   // "ACGTN|"
 std::string canonicalChecksum(const Genome& genome, Run& run);   // the same for any start point, strand or order of the contigs
@@ -120,6 +148,7 @@ struct Block {
   int matches = 0, mismatches = 0;                       // set by callVariants
   int forwardB = 0, contigA = 0, contigB = 0;            // set by classifyBlocks; forwardB = lowest position on forward B
   bool inverted = false, moved = false;
+  bool otherContig = false;                              // moved to another contig, for example a plasmid that is now in the chromosome
 };
 
 struct Alignment { std::vector<Block> blocks; int mems = 0; };   // blocks sorted by a; every base of A and of B is in at most one block
@@ -152,7 +181,9 @@ struct Variant {
   u8 zone = 0;
   int orf = -1;                                          // predicted gene of A (index), or -1
   u8 effect = OUTSIDE;
-  int aaFrom = -1, aaTo = -1, codon = 0;                 // codes of AMINO; codon counts from 1
+  // The codon (from 1) and its amino acid (codes of AMINO) before and after. An indel has only the codon where the change begins.
+  // If it brings a stop codon, codon is the place of this new stop codon in the changed gene, and aaTo is the stop.
+  int aaFrom = -1, aaTo = -1, codon = 0;
   Evidence reads[2];                                     // reads of the first and of the second genome
 };
 
@@ -170,15 +201,17 @@ void flagZones(std::vector<Variant>& variants, const Genome& A, const Genome& B,
 
 struct Segment {                                         // a part of a contig that is not in a block
   int contig = 0, start = 0, length = 0;
-  std::string kind;                                      // whole_contig, contig_edge, inside or divergent
+  std::string kind;                                      // whole_contig, contig_edge or inside; divergent = faces a partner of similar size; extra_copy = the other genome has at least S::copyShare of its k-mers
   std::optional<double> elsewhere;                       // share of its k-mers that the other genome has
   double repeated = 0;                                   // share of its bases without a unique k-mer
   std::optional<int> partner;                            // length of the segment that lies opposite
 };
 std::vector<Segment> findSegments(const Genome& genome, const Seq& aligned, const Seq& unique, const KmerTable& other, Run& run);
-void pairSegments(std::vector<Segment>& ofA, std::vector<Segment>& ofB, const std::vector<Block>& blocks, int lastB);
+void pairSegments(std::vector<Segment>& ofA, std::vector<Segment>& ofB, const std::vector<Block>& blocks, const Genome& A, const Genome& B);
 
-struct Note { std::string code, contigA, contigB; std::optional<int> firstBaseOfAInB; };   // reverse_strand, start_point
+// reverse_strand or start_point. start_point: base firstAlignedBaseOfA of contigA stands opposite base firstBaseOfAInB of contigB;
+// the bases of contigA before it have no partner. Both count from 1.
+struct Note { std::string code, contigA, contigB; std::optional<int> firstBaseOfAInB; int firstAlignedBaseOfA = 1; };
 std::vector<Note> classifyBlocks(const Genome& A, const Genome& B, Alignment& alignment);
 
 // ---------------------------------------------------------------- proteins (proteins.cpp)
@@ -192,15 +225,28 @@ struct Orf {
   std::vector<u8> protein;                               // codes of AMINO
 };
 struct Orfs { std::vector<Orf> list; std::vector<int> owner; };   // owner[p] = index of the gene at p, or -1
-Orfs predictOrfs(const Genome& genome);
+Orfs predictOrfs(const Genome& genome, int geneticCode = S::geneticCode);   // 11, or 4: there TGA is no stop codon. The letters of the proteins are always those of code 11
 
 struct ProteinPair { int a = 0, b = 0; double identity = 0, coverage = 0; };   // percent
-struct ProteinComparison { std::vector<ProteinPair> pairs; std::optional<double> aai; int countA = 0, countB = 0, identical = 0; double shareUsed = 0; };
+// Why does a protein have no partner? EXTRA_COPY = the other genome has exactly this protein, but fewer copies of it. CLOSER_PAIR = the most similar
+// protein of the other genome is closer to another protein. NOT_SIMILAR = no protein reaches S::protIdentity and S::protCoverage.
+enum Lone : u8 { EXTRA_COPY, CLOSER_PAIR, NOT_SIMILAR, LONES };
+inline const char* const LONE_NAME[LONES] = {"extra copy", "closer pair", "not similar"};
+struct LoneProtein { int protein = 0, hit = -1; u8 why = NOT_SIMILAR; };       // hit = the most similar protein of the other genome, or -1 for NOT_SIMILAR
+struct ProteinComparison {
+  std::vector<ProteinPair> pairs;
+  std::vector<LoneProtein> alone[2];                     // proteins of a and of b without a partner
+  std::optional<double> aai;
+  int countA = 0, countB = 0, identical = 0;
+  double shareUsed = 0;
+};
 ProteinComparison compareProteins(const std::vector<Orf>& a, const std::vector<Orf>& b, Run& run);   // does not call run.step()
 
-void variantEffects(std::vector<Variant>& variants, const Genome& A, const Orfs& orfs, const Seq& alignedA);
+void variantEffects(std::vector<Variant>& variants, const Genome& A, const Genome& B, const std::vector<Block>& blocks, const Orfs& orfs, const Seq& alignedA);
 
 // ---------------------------------------------------------------- reads (reads.cpp)
+
+struct Unsupported { int contig = 0, start = 0, length = 0, words = 0; };   // start = position in the contig, from 0. words = 21-mers in a row that no read has. See walkContigs()
 
 struct ReadStats {
   int files = 0;
@@ -217,13 +263,17 @@ struct ReadStats {
   std::optional<double> qv;
   double meanError = 0, foundShare = 0;
   int threshold = 0;
+  // Median count of the 21-mers that the genome has once: in each contig, and in each window of gcTrack. Empty if there is no such 21-mer.
+  std::vector<std::optional<double>> contigDepth, depthTrack;
+  std::vector<Unsupported> unsupported;                  // stretches of the assembly that no read supports: the 200 longest, the longest first
+  int unsupportedCount = 0, unsupportedBases = 0;        // of all of them
 };
 using ReadCounts = std::vector<std::vector<u16>>;        // [genome][slot of its k-mer table], at most 65535
 
 // Reads FASTQ files and counts k-mers for all genomes. own = the genome that these reads belong to.
-ReadCounts countReads(const std::vector<std::filesystem::path>& files, const std::vector<const KmerTable*>& tables, int own,
+ReadCounts countReads(std::span<const SourceFile> files, const std::vector<const KmerTable*>& tables, int own,
                       int genomeLength, ReadStats& stats, Warnings& warnings, Run& run);
-void assessAssembly(const KmerTable& table, const std::vector<u16>& count, int genomeLength, ReadStats& stats);
+void assessAssembly(const Genome& genome, const KmerTable& table, const std::vector<u16>& count, int window, ReadStats& stats, Pool& pool);   // window = gcWindow
 
 struct Judged { int supported = 0, contradicted = 0, mixed = 0, unclear = 0; };
 // side 0 = the reads belong to the first genome (x), 1 = to the second (y). countX, countY = the counts of these reads in both tables.
@@ -232,7 +282,11 @@ Judged judgeVariants(std::vector<Variant>& variants, int side, const Genome& x, 
 
 // ---------------------------------------------------------------- the whole comparison (compare.cpp)
 
-struct Input { std::filesystem::path fasta; std::vector<std::filesystem::path> reads; };
+struct Input {
+  std::filesystem::path fasta;
+  std::vector<std::filesystem::path> reads;
+  std::span<const u8> memory = {};                       // the content of fasta, if it is already in memory (the example). Then fasta is only a name
+};
 
 struct Ledger { int same = 0, snp = 0, unknown = 0, indel = 0, unaligned = 0; };   // every base of a genome, counted once
 struct Windows { int size = 1000; std::vector<int> offsets, snps, indels, aligned; };   // along the first genome
@@ -258,21 +312,38 @@ struct PairResult {
   std::optional<double> aai;
   int proteinPairs = 0, proteinsIdentical = 0, proteinsA = 0, proteinsB = 0;
   double proteinShare = 0;
+  std::array<int, LONES> aloneA{}, aloneB{};             // proteins without a partner, by reason
   std::map<char, Judged> reads;                          // by the letter of the genome that has reads
   bool alignable() const { return mode != "proteins"; }
 };
 
-struct PairDetail { std::vector<Variant> variants; std::vector<Block> blocks; std::vector<Segment> segments[2]; std::vector<ProteinPair> proteins; Seq alignedA; };
+struct PairDetail {
+  std::vector<Variant> variants;
+  std::vector<Block> blocks;
+  std::vector<Segment> segments[2];
+  std::vector<ProteinPair> proteins;
+  std::vector<LoneProtein> alone[2];                     // proteins of the first and of the second genome without a partner
+  Seq alignedA;
+};
 
 struct GenomeResult {
   std::string sha256, canonical;
   int distinctKmers = 0, totalKmers = 0, orfs = 0, gcWindow = 0;
   double repeated = 0;
+  double coding = 0;                                     // part of the bases that lies in predicted genes
   std::vector<std::optional<double>> gcTrack;
   std::optional<ReadStats> reads;
 };
 
-struct Three { int core = 0, oddA = 0, oddB = 0, oddC = 0, allDiffer = 0; std::optional<std::array<double, 3>> branch; };
+// The core = positions of A where the three alignments agree: A-B, A-C and B-C put the same three bases side by side, and all are known.
+struct Three {
+  int core = 0, oddA = 0, oddB = 0, oddC = 0, allDiffer = 0;
+  int leftOut = 0;                                       // positions of A with a known partner in B and in C that are not in the core
+  std::optional<std::array<double, 3>> branch;           // changes per core base between each genome and the common point
+  std::vector<int> sites[4];                             // positions in A: only A differs, only B, only C, all three differ
+  std::vector<int> windows;                              // core positions in each window of 1,000 bases of A, as in Windows of the pair AB
+  int differences(int x, int y) const { const int odd[] = {oddA, oddB, oddC}; return odd[x] + odd[y] + allDiffer; }   // core SNPs between genomes 0, 1, 2
+};
 
 struct Comparison {
   std::vector<Genome> genomes;
@@ -280,7 +351,8 @@ struct Comparison {
   std::vector<Orfs> orfs;                                // Orfs::owner is empty here: it is large, and only the comparison needs it
   std::vector<PairResult> pairs;                         // AB, or AB AC BC
   std::vector<PairDetail> details;                       // in the same order as pairs
-  std::vector<std::pair<std::string, int>> sharing;
+  std::vector<std::pair<std::string, int>> sharing;      // 21-mers, see kmerSharing()
+  std::vector<std::pair<std::string, int>> proteinGroups;   // groups of linked proteins, by the genomes that they are in. The same order as sharing
   std::optional<Three> three;
   Warnings warnings;
   std::string digest;                                    // SHA-256 of all numbers; no names, dates or paths
@@ -299,7 +371,7 @@ std::string variantsTsv(const Comparison& c);
 std::string blocksTsv(const Comparison& c);
 std::string segmentsTsv(const Comparison& c);
 std::string proteinsTsv(const Comparison& c);            // pairs of matching predicted proteins
-std::string summaryTsv(const Comparison& c);             // every number of the report: scope, name, value, unit, explanation
+std::string summaryTsv(const Comparison& c);             // the main numbers: scope, name, value, unit, explanation
 std::string variantsVcf(const Comparison& c, std::size_t pair);   // VCF 4.3, the first genome of the pair is the reference
 
 // ---------------------------------------------------------------- the report (report.cpp)

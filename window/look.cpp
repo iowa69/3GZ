@@ -332,9 +332,11 @@ void Header::draw() {
   const int next = middle + widthOf(PROGRAM) + 12;
   fl_font(PLAIN, 19);
   fl_draw("Trio Genome Zoom", next, base);
+  const int after = next + widthOf("Trio Genome Zoom");
   fl_font(PLAIN, 15);
   const std::string right = std::string("Version ") + VERSION + ". Works offline.";
-  fl_draw(right.c_str(), w() - middle - widthOf(right), base);
+  const int place = w() - middle - widthOf(right);
+  if (place > after + 20) fl_draw(right.c_str(), place, base);   // a very small window has no room for it
 }
 
 static std::string zoomPicture() {
@@ -409,7 +411,7 @@ int Table::layout(int width, bool paint) {
   };
 
   int top = y(), height = 0;
-  static const std::vector<std::string> names = {"Pair", "Answer", "ANI", "Aligned part", "SNPs", "Indels", "Structural differences", "AAI"};
+  static const std::vector<std::string> names = {"Pair", "Answer", "ANI", "Aligned part", "SNPs", "Small indels", "Structural differences", "AAI"};
   for (int pass = 0; pass < 2; pass++) {                 // first the height of the titles, then the titles: they stand on the line
     for (std::size_t i = 0; i < COLUMNS; i++) {
       fl_font(BOLD, 15);
@@ -425,7 +427,7 @@ int Table::layout(int width, bool paint) {
     top += 10;
     if (paint) { drawBadge(x(), top, 28, 24, p.first, PAPER); drawBadge(x() + 32, top, 28, 24, p.second, PAPER); fl_color(INK); }
     height = LINE_HEIGHT;
-    const std::string texts[COLUMNS] = {"", p.headline, p.ani, p.alignedFirst, p.snps, p.indels, p.structural, p.aai};
+    const std::string texts[COLUMNS] = {"", p.verdict, p.ani, p.alignedFirst, p.snps, p.indels, p.structural, p.aai};
     for (std::size_t i = 1; i < COLUMNS; i++) {
       int own = cell(i, top, texts[i], i == 1 ? BOLD : PLAIN, 17);
       if (i == 3) own += cell(i, top + own, p.alignedSecond, PLAIN, 17);

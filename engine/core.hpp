@@ -37,7 +37,8 @@ struct Stopped : std::exception { const char* what() const noexcept override { r
 // The order in which items END is not fixed: write results to place i of a list, never append.
 class Pool {
  public:
-  explicit Pool(int threads = 0);                        // 0 = one thread for each processor core
+  static constexpr int DEFAULT_THREADS = 32, MOST_THREADS = 256;   // the example is not faster with more than 16, but each thread needs memory
+  explicit Pool(int threads = 0);                        // 0 = one thread for each processor core, at most DEFAULT_THREADS
   ~Pool();
   Pool(const Pool&) = delete;
   Pool& operator=(const Pool&) = delete;
@@ -85,6 +86,10 @@ std::optional<double> pearson(const std::vector<double>& x, const std::vector<do
 
 std::string number(double x);                            // shortest text that gives the same double back ("0.1", "1e-7", "1234567")
 std::string fixed(double x, int digits);                 // rounded, exact ties go up: fixed(0.125, 2) = "0.13"
+// For people: a small difference never disappears when we round.
+std::string shareText(double part, int digits);          // 0.5 -> "50.0%". Almost all is ">99.9%", never "100%", and a very small part is never "0%"
+std::string withCommas(i64 n);                           // 1234567 -> "1,234,567"
+std::string many(i64 n, const std::string& one);         // "1 SNP", "2 SNPs", "1,200 SNPs"
 
 // ---------------------------------------------------------------- SHA-256 (FIPS 180-4)
 

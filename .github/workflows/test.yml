@@ -47,7 +47,8 @@ jobs:
               objdump -p "${{ matrix.program }}" | grep NEEDED | tee needed.txt
               if grep -vE ' (lib(X11\.so\.6|fontconfig\.so\.1|freetype\.so\.6|c\.so\.6|m\.so\.6)|ld-linux-x86-64\.so\.2)$' needed.txt; then stop "3GZ needs a library that not every Linux desktop has"; fi
               newest=$(objdump -T "${{ matrix.program }}" | grep -oE 'GLIBC_[0-9.]+' | sort -Vu | tail -1); echo "$newest"
-              test "$(printf '%s\n' GLIBC_2.35 "$newest" | sort -V | tail -1)" = GLIBC_2.35 || stop "3GZ needs a newer Linux than Ubuntu 22.04" ;;
+              test "$(printf '%s\n' GLIBC_2.35 "$newest" | sort -V | tail -1)" = GLIBC_2.35 || stop "3GZ needs a newer Linux than Ubuntu 22.04"
+              if objdump -p "${{ matrix.program }}" | grep -E 'RPATH|RUNPATH'; then stop "3GZ looks for libraries in a folder of the build computer"; fi ;;
             windows)
               if grep -aioE '(vcruntime|msvcp|concrt)[0-9_]*\.dll' "${{ matrix.program }}"; then stop "3GZ needs a DLL that must be installed"; fi ;;
             mac)
@@ -99,10 +100,35 @@ jobs:
           ls -l "unpacked/my folder"
           test -s "unpacked/my folder/READ-ME-FIRST.txt" && test -s "unpacked/my folder/LICENCE.txt"
           "$PROGRAM" --version
+      - if: matrix.zip == 'windows'
+        name: The commands for the terminal in READ-ME-FIRST
+        shell: powershell
+        working-directory: unpacked/my folder
+        run: |
+          $a = "$env:GITHUB_WORKSPACE\tests\browser\a.fna"; $b = "$env:GITHUB_WORKSPACE\tests\browser\b.fna"
+          .\3GZ.exe $a $b --html one.html | Out-Default
+          if ($LASTEXITCODE -ne 0 -or -not (Test-Path one.html)) { Write-Output "::error::PowerShell did not wait for the end of 3GZ"; exit 1 }
+          cmd /c "start /wait 3GZ.exe $a $b --html two.html"
+          if ($LASTEXITCODE -ne 0 -or -not (Test-Path two.html)) { Write-Output "::error::The command prompt did not wait for the end of 3GZ"; exit 1 }
+          .\3GZ.exe $a $b --html three.html
+          for ($i = 0; $i -lt 300 -and -not (Test-Path three.html); $i++) { Start-Sleep -Milliseconds 200 }
+          if (-not (Test-Path three.html)) { Write-Output "::error::The first command made no report in one minute"; exit 1 }
       - name: The same result on every machine
         run: python tests/same_result.py --engine "$PROGRAM"
       - name: Cases from the code reviews
         run: python tests/review_cases.py --engine "$PROGRAM"
+      - name: The program file, READ-ME-FIRST and the licences
+        run: python tests/fixed_window.py --engine "$PROGRAM"
+      - name: Mistakes that the reviews found - which base stands opposite which base
+        run: python tests/fixed_align.py --engine "$PROGRAM"
+      - name: Mistakes that the reviews found - the numbers
+        run: python tests/fixed_numbers.py --engine "$PROGRAM"
+      - name: Mistakes that the reviews found - wrong files, full disks, Ctrl+C, memory
+        run: python tests/fixed_robust.py --engine "$PROGRAM"
+      - name: Random genomes, letter by letter
+        run: python tests/random_genomes.py --engine "$PROGRAM"
+      - name: The conclusion and its reasons
+        run: python tests/reasoning_cases.py --engine "$PROGRAM"
       - name: Options, output files, VCF, exit codes
         run: python tests/command_cases.py --engine "$PROGRAM"
       - name: 1, 2, 3 and 8 threads give the same bytes
@@ -178,6 +204,11 @@ jobs:
           # The address of the memory must not be random: the thread sanitizer cannot work with that.
           engine="setarch -R $PWD/build/3GZ"
           python3 tests/review_cases.py --engine "$engine"
+          python3 tests/fixed_align.py --engine "$engine"
+          python3 tests/fixed_numbers.py --engine "$engine"
+          python3 tests/fixed_robust.py --engine "$engine"
+          python3 tests/random_genomes.py --count 200 --engine "$engine"
+          python3 tests/reasoning_cases.py --engine "$engine"
           python3 tests/command_cases.py --engine "$engine"
           python3 tests/threads.py --quick --engine "$engine"
           python3 tests/run_tests.py --quick --jobs 2 --engine "$engine" --timeout 900
@@ -195,6 +226,8 @@ jobs:
         with: { pattern: zip-*, path: release, merge-multiple: true }
       - name: The tag and 3GZ have the same version
         run: grep -q "VERSION = \"${GITHUB_REF_NAME#v}\"" engine/settings.hpp
+      - name: The first page and the notes describe this program, not the old one for browsers
+        run: if grep -nE '3GZ\.html|build\.mjs|cli\.mjs' README.md docs/RELEASE.md; then echo "::error::Write these lines again for 3GZ.exe, 3GZ.app and 3GZ"; exit 1; fi
       - run: |
           python3 packaging/package.py
           { cat docs/RELEASE.md; echo; echo '```'; cat release/SHA256SUMS.txt; echo '```'; } > notes.md

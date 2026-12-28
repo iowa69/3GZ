@@ -135,6 +135,7 @@ add_executable(3GZ WIN32 MACOSX_BUNDLE ${WINDOW_FILES})
 target_include_directories(3GZ SYSTEM PRIVATE $<TARGET_PROPERTY:fltk,INTERFACE_INCLUDE_DIRECTORIES>)   # no warnings from FLTK
 target_link_libraries(3GZ PRIVATE 3gz_rules engine fltk::images fltk::fltk)
 set_target_properties(3GZ engine PROPERTIES INTERPROCEDURAL_OPTIMIZATION_RELEASE "${WHOLE_PROGRAM}")
+set_target_properties(3GZ PROPERTIES SKIP_BUILD_RPATH ON)  # the program must not look for libraries in folders of this computer
 
 if(WIN32)
   configure_file(packaging/3GZ.rc.in 3GZ.rc @ONLY)

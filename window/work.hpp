@@ -1,6 +1,7 @@
 // work.hpp - the work behind the window: the comparison in its own thread, and the files that 3GZ writes.
 #pragma once
 #include <atomic>
+#include <exception>
 #include <filesystem>
 #include <memory>
 #include <mutex>
@@ -14,7 +15,8 @@ namespace gz {
 
 // What is left when the comparison has ended.
 struct Outcome {
-  enum Kind { FINISHED, STOPPED, REFUSED, FAILED } kind = FAILED;
+  enum Kind { FINISHED, STOPPED, REFUSED, NO_MEMORY, FAILED } kind = FAILED;
+  static Outcome of(const std::exception_ptr& problem);   // what an exception means
   std::string text;                                      // REFUSED: a message for the user. FAILED: technical text
   // The rest is only there if the comparison is FINISHED:
   std::unique_ptr<const Comparison> comparison;
@@ -54,6 +56,6 @@ std::string reportNameOf(const std::vector<Genome>& genomes, const std::string& 
 
 // Both make a new name if the name is taken, so they never overwrite anything. Both throw InputError with the reason.
 std::filesystem::path saveReport(const std::string& html, const std::string& name);   // in "3GZ reports", in the documents of the user
-std::filesystem::path saveLists(const Comparison& comparison, const std::filesystem::path& place, const std::string& name);   // a new folder
+std::filesystem::path saveLists(const Comparison& comparison, const std::filesystem::path& place, const std::string& name);   // a new folder in place. place = a file: next to it
 
 }  // namespace gz

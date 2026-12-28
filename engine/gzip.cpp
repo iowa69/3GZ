@@ -6,8 +6,10 @@
 #include <algorithm>
 #include <array>
 #include <bit>
+#include <cerrno>
 #include <cstring>
 #include <fstream>
+#include <new>
 #include <system_error>
 
 #include "engine.hpp"
@@ -22,19 +24,24 @@ constexpr std::size_t WINDOW = 32768;                    // a match can go back 
 constexpr std::size_t ROOM = std::size_t(1) << 21;       // the sink gets pieces of about this size
 constexpr std::size_t HEAD = 400;                        // checkFileKind wants to see this many bytes at once
 constexpr std::size_t KEPT = 8;                          // old bytes in front of a chunk: the bit buffer may give some back
+constexpr const char* NOT_OPENED = "this file cannot be opened. You may not have permission to read it, or another program is using it.";
 
 // ---------------------------------------------------------------- the file
 
 // in ... end are the bytes that are in memory and not used yet.
 class DiskFile {
  public:
-  explicit DiskFile(const std::filesystem::path& file) : name(fileName(file)) {
+  explicit DiskFile(const SourceFile& file) : in(file.memory.data()), end(in + file.memory.size()), name(file.name) {
+    if (in) return;                                      // everything is already there
+    mustBeFile(file);
+    errno = 0;
+    stream.open(file.path, std::ios::binary);
+    if (!stream) {
+      if (errno == ENOMEM) throw std::bad_alloc();
+      refuse(errno == EMFILE || errno == ENFILE ? "this file cannot be opened. The programs on this computer have too many open files." : NOT_OPENED);
+    }
     std::error_code error;
-    if (std::filesystem::is_directory(file, error)) refuse("this is a folder. Please choose a file.");
-    if (!std::filesystem::is_regular_file(file, error)) refuse("this file does not exist.");
-    stream.open(file, std::ios::binary);
-    if (!stream) refuse("this file cannot be opened. You may not have permission to read it, or another program is using it.");
-    onDisk = std::filesystem::file_size(file, error);
+    onDisk = std::filesystem::file_size(file.path, error);
     if (error) unreadable();
     if (onDisk == 0) refuse("the file is empty.");
     buffer.resize(KEPT + std::size_t(std::min<u64>(CHUNK, onDisk)));
@@ -58,7 +65,7 @@ class DiskFile {
 
   [[noreturn]] void refuse(const char* why) const { throw InputError(name + ": " + why); }
 
-  const u8 *in = nullptr, *end = nullptr;
+  const u8 *in, *end;
 
  private:
   [[noreturn]] void unreadable() const { refuse("this file cannot be read to its end. Was it moved or changed, or is the disk damaged?"); }
@@ -224,6 +231,7 @@ class Gunzip {
       if (stopped) return;
     }
     flush();
+    if (!sent) source.refuse("the file is empty.");      // gzip data of nothing
   }
 
  private:
@@ -424,7 +432,19 @@ class Gunzip {
 
 }  // namespace
 
-void readPlain(const std::filesystem::path& file, const Sink& sink) {
+void mustBeFile(const SourceFile& file) {
+  const auto refuse = [&file](const char* why) { throw InputError(file.name + ": " + why); };
+  std::error_code problem;
+  switch (std::filesystem::status(file.path, problem).type()) {
+    case std::filesystem::file_type::regular: return;
+    case std::filesystem::file_type::directory: refuse("this is a folder. Please choose a file."); break;
+    case std::filesystem::file_type::not_found: refuse("this file does not exist."); break;
+    case std::filesystem::file_type::none: refuse(NOT_OPENED); break;     // for example a folder that we may not read
+    default: refuse("this is not a normal file (it may be a pipe). Please save the data in a file first.");
+  }
+}
+
+void readPlain(const SourceFile& file, const Sink& sink) {
   DiskFile source(file);
   source.more();
   if (source.end - source.in >= 2 && source.in[0] == 0x1f && source.in[1] == 0x8b) { Gunzip(source, sink).run(); return; }

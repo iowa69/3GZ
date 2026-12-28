@@ -1,5 +1,6 @@
 // fasta.cpp - reads a genome assembly and checks it.
 #include <algorithm>
+#include <set>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -16,7 +17,7 @@ namespace {
 
 // ---------------------------------------------------------------- letters
 
-enum : u8 { URACIL = 6, PROTEIN = 7, SPACE = 8, GAP = 9, FORBIDDEN = 255 };
+enum : u8 { URACIL = 6, PROTEIN = 7, SPACE = 8, GAP = 9, AMBIGUOUS = 10, FORBIDDEN = 255 };
 
 constexpr auto CODE = [] {                               // letter -> code, or a reason to refuse it
   std::array<u8, 256> t{};
@@ -25,7 +26,8 @@ constexpr auto CODE = [] {                               // letter -> code, or a
     for (const char c : all) { t[u8(c)] = code; if (c >= 'A' && c <= 'Z') t[u8(c - 'A' + 'a')] = code; }
   };
   set("A", 0); set("C", 1); set("G", 2); set("T", 3);
-  set("NRYSWKMBDHV", UNKNOWN);
+  set("N", UNKNOWN);
+  set("RYSWKMBDHV", AMBIGUOUS);                          // two or three possible bases
   set("U", URACIL);                                      // RNA
   set("EFILPQZJOX*", PROTEIN);                           // letters that are only in proteins
   set(" \t\n\r", SPACE);
@@ -127,7 +129,7 @@ class FastaReader {
       } else {
         lineHasText = true;
         p = bases(p, end);
-        if (used > std::size_t(S::maxGenome)) refuse("this genome is larger than " + number(S::maxGenome / 1e6) + " million bases. 3GZ is made for bacteria and archaea.");
+        if (used - walls > std::size_t(S::maxGenome)) refuse("this genome is larger than " + number(S::maxGenome / 1e6) + " million bases. 3GZ is made for bacteria and archaea.");
       }
     }
   }
@@ -135,12 +137,13 @@ class FastaReader {
   void finish() {
     if (inHeader) endHeader();
     endContig();
+    wall();
     seq.resize(used);
-    seq.push_back(WALL);
     seq.shrink_to_fit();
   }
 
   Seq seq;
+  std::vector<std::pair<int, char>> ambiguous;
   std::vector<Contig> contigs;                           // only those with a sequence
   i64 records = 0, midLine = 0;                          // header lines, and ">" in the middle of a line
   bool rna = false;
@@ -158,11 +161,14 @@ class FastaReader {
     if (to != seq.data() + used) { used = std::size_t(to - seq.data()); return p; }
     const std::string where = "line " + std::to_string(line), letter = std::string("\"") + char(*p) + "\"";
     if (code == URACIL) { seq[used++] = 3; rna = true; }
+    else if (code == AMBIGUOUS) { ambiguous.emplace_back(int(used), char(*p & 0xDF)); seq[used++] = UNKNOWN; }   // in capital letters
     else if (code == PROTEIN) refuse(where + " has the letter " + letter + ". This looks like a protein file. Please choose the genome file (.fna).");
     else if (code == GAP) refuse(where + " has a gap character (" + letter + "). Please use the original genome, not an alignment.");
     else if (code == FORBIDDEN) refuse(where + " has a character that is not a DNA letter (" + showByte(*p) + ").");
     return p + 1;
   }
+
+  void wall() { if (used == 0 || seq[used - 1] != WALL) { seq[used++] = WALL; walls++; } }   // records without a sequence add no second wall
 
   void endContig() {
     if (contigs.empty()) return;
@@ -173,7 +179,7 @@ class FastaReader {
 
   void endHeader() {
     endContig();
-    if (used <= std::size_t(S::maxGenome)) seq[used++] = WALL;   // if the genome is too large, the next letter refuses it
+    wall();
     records++;
     Header text = readHeader(header);
     Contig c;
@@ -186,7 +192,7 @@ class FastaReader {
   }
 
   const std::string& file;
-  std::size_t used = 0;                                  // places of seq that are filled
+  std::size_t used = 0, walls = 0;                       // places of seq that are filled, and how many of them are walls
   std::string header;
   i64 line = 1;
   bool first = true, inHeader = false, lineHasText = false, afterReturn = false;
@@ -264,6 +270,32 @@ std::string fileName(const std::filesystem::path& file) {
   return cleanUtf8(out);
 }
 
+std::vector<std::string> shownNames(const std::vector<std::filesystem::path>& files) {
+  std::map<std::string, std::vector<std::size_t>> same;  // file name -> the files that have it
+  std::vector<std::string> names;
+  for (const std::filesystem::path& file : files) {
+    names.push_back(file.empty() ? "" : fileName(file));
+    if (!file.empty()) same[names.back()].push_back(names.size() - 1);
+  }
+  for (const auto& [name, group] : same) {
+    if (group.size() == 1) continue;
+    std::vector<std::filesystem::path> folders;
+    std::error_code problem;
+    for (const std::size_t i : group) folders.push_back(std::filesystem::absolute(files[i], problem).lexically_normal().parent_path());
+    const auto hasName = [](const std::filesystem::path& folder) { return folder.has_filename(); };
+    while (std::any_of(folders.begin(), folders.end(), hasName)) {      // one folder further up each time
+      std::set<std::string> different;
+      for (const std::filesystem::path& folder : folders) different.insert(folder.has_filename() ? fileName(folder) : "");
+      if (different.size() == group.size()) {
+        for (std::size_t i = 0; i < group.size(); i++) if (folders[i].has_filename()) names[group[i]] = fileName(folders[i]) + "/" + name;
+        break;
+      }
+      for (std::filesystem::path& folder : folders) folder = folder.parent_path();
+    }
+  }
+  return names;                                          // the same file two times, or one folder is not enough: the plain name stays
+}
+
 void checkFileKind(const std::string& name, const u8* head, std::size_t size, bool wantReads) {
   const auto refuse = [&name](const char* why) { throw InputError(name + ": " + why); };
   const std::string_view text(reinterpret_cast<const char*>(head), std::min<std::size_t>(size, 400));
@@ -287,10 +319,10 @@ void checkFileKind(const std::string& name, const u8* head, std::size_t size, bo
   if (wantReads && start[0] != '@') refuse("a FASTQ file must start with an \"@\" line. This file does not.");
 }
 
-Genome readGenome(const std::filesystem::path& file, char label, Warnings& warnings, Run& run) {
+Genome readGenome(const SourceFile& file, char label, Warnings& warnings, Run& run) {
   Genome g;
   g.label = label;
-  g.file = fileName(file);
+  g.file = file.name;
   const std::string& name = g.file;
   const auto refuse = [&name](const std::string& why) { throw InputError(name + ": " + why); };
   const auto warn = [&](const char* code, const std::string& text) { warnings.push_back({code, name + ": " + text}); };
@@ -299,6 +331,7 @@ Genome readGenome(const std::filesystem::path& file, char label, Warnings& warni
   readPlain(file, [&](const u8* data, std::size_t size) { run.check(); reader.add(data, size); return true; });
   reader.finish();
   g.seq = std::move(reader.seq);
+  g.ambiguous = std::move(reader.ambiguous);
   g.contigs = std::move(reader.contigs);
 
   if (g.contigs.empty()) refuse("the file has a header line but no sequence.");

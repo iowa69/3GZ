@@ -8,9 +8,6 @@
 #include <cmath>
 
 #include "engine.hpp"
-#if defined(_MSC_VER) && defined(_M_X64)
-#include <xmmintrin.h>
-#endif
 
 namespace gz {
 namespace {
@@ -21,18 +18,6 @@ constexpr int BATCH = 128;                               // k-mers that we handl
 inline u64 hashKmer(u64 kmer) {
   kmer *= 0x9E3779B97F4A7C15u;
   return kmer ^ kmer >> 32;
-}
-
-// Asks the processor to load this place now, because we need it soon. Most of the time of a large table is
-// waiting for memory; with a batch of requests we wait only once. This never changes a result.
-inline void prefetch(const void* place) {
-#if defined(__GNUC__) || defined(__clang__)
-  __builtin_prefetch(place);
-#elif defined(_MSC_VER) && defined(_M_X64)
-  _mm_prefetch(static_cast<const char*>(place), _MM_HINT_T0);
-#else
-  static_cast<void>(place);
-#endif
 }
 
 }  // namespace

@@ -83,13 +83,15 @@ def main():
         made = set(os.listdir(folder)) - before
         check("two genomes: exit code 0, and all files", code == 0 and not err and made == {"r.json", "r.html", "r.AB.vcf", *(f"r.{x}.tsv" for x in ("variants", "blocks", "segments", "proteins", "summary"))}, (code, err, made))
         lines = out.split("\n")
-        check("the printed answer: one line for the pair, and the checksum", len(lines) == 3 and lines[0].startswith("AB letters: ANI ") and re.fullmatch("digest [0-9a-f]{64}", lines[1]), out)
+        want = json.loads(read(at("r.json")))["conclusion"]
+        check("the printed answer: the conclusion, one line for the pair, and the checksum", len(lines) == 4 and lines[0] == want["headline"] and lines[1].startswith(f"A and B: {want['pairs']['AB']['verdict']}. ANI ")
+              and "; 1 SNP; 2 indels below 50 bases; 0 structural differences; AAI " in lines[1] and re.fullmatch("digest [0-9a-f]{64}", lines[2]), out)
         code, quiet, err = run(a, b, "--quiet", "--threads", "1", "--json", at("q.json"))
         check("--quiet prints nothing", (code, quiet, err) == (0, "", ""), (code, quiet, err))
         check("the same bytes with 1 and with 3 threads", read(at("q.json")) == read(at("r.json")))
         check("the lines of all text files end with one line feed", all("\r" not in read(at(x)) and read(at(x)).endswith("\n") for x in made))
         html = read(at("r.html"))
-        digest = lines[1].split()[-1]
+        digest = lines[2].split()[-1]
         check("the report is complete, and loads nothing", html.startswith("<!DOCTYPE html>") and html.endswith("</html>\n") and digest in html
               and not re.search(r"<(script|link|img|iframe)[^>]+(src|href)=[\"'](?!data:)", html), html[:200])
         strange = {**os.environ, "LC_ALL": "de_DE.UTF-8", "LANG": "de_DE.UTF-8", "TZ": "Pacific/Auckland"}
@@ -127,7 +129,7 @@ def main():
         check("VCF: no forbidden letters in the names of contigs", len(names) == 2 and not any(set(n) & set("<>,\"' ") or n[0] in "*=" for n in names), names)
         far = write(at("far.fna"), ("far", dna(12000)))
         code, out, err = run(a, far, "--vcf", at("far"), "--json", at("far.json"))
-        check("genomes without any similarity: no SNPs, an empty VCF file", code == 0 and out.startswith("AB proteins: ANI not reported") and T.read_vcf(at("far.AB.vcf"))[0] == []
+        check("genomes without any similarity: no SNPs, an empty VCF file", code == 0 and "\nA and B: Too different to compare base by base. ANI not given; aligned 0% of A, 0% of B; AAI " in out and "SNP" not in out and T.read_vcf(at("far.AB.vcf"))[0] == []
               and json.loads(read(at("far.json")))["pairs"]["AB"]["snps"] is None, (code, out, err))
 
         # ---- output files that cannot be written
@@ -169,11 +171,35 @@ def main():
             check("a file name or a contig name never becomes HTML", code == 0 and "<img src=x" not in page and "<script>alert" not in page, err)
         refused("an input folder instead of a file", os.path.basename(folder), folder, b)
 
+        # ---- two files with the same name: one folder tells which file is which
+        def put(path, *contigs):
+            os.makedirs(os.path.dirname(at(path)), exist_ok=True)
+            return write(at(path), *contigs)
+        one, two = put("sample1/out/contigs.fasta", ("chr", first)), put("sample2/out/contigs.fasta", ("chr", b1))
+        names = lambda path: [x["file"] for x in json.loads(read(path))["genomes"]]
+        code, _, err = run(one, two, "--json", at("n.json"), "--tsv", at("n"), "--vcf", at("n"), "--html", at("n.html"))
+        shown = ["sample1/contigs.fasta", "sample2/contigs.fasta"]
+        check("the same file name two times: the nearest folder that is different stands in front", code == 0 and names(at("n.json")) == shown, (code, err))
+        check("... also in the summary, the VCF file and the report", all(x in read(at(y)) for x in shown for y in ("n.summary.tsv", "n.AB.vcf", "n.html")) and folder not in read(at("n.html")))
+        short = put("sample3/out/contigs.fasta", ("chr", "ACGT"))
+        refused("... and an error names the right file", "sample3/contigs.fasta: ", one, two, short)
+        code, _, err = run(one, put("sample4/out/contigs.fasta", ("x", first), ("x", second)), "--quiet")
+        check("... and a warning too", code == 0 and err.startswith("WARNING sample4/contigs.fasta: "), (code, err))
+        run(one, one, "--json", at("n.json"))
+        check("the same file two times: the plain name", names(at("n.json")) == ["contigs.fasta"] * 2, names(at("n.json")))
+        run(one, put("sample1/raw/contigs.fasta", ("chr", b1)), put("sample2/raw/contigs.fasta", ("chr", b1)), "--json", at("n.json"))
+        check("one folder is not enough for three files: the plain name", names(at("n.json")) == ["contigs.fasta"] * 3, names(at("n.json")))
+        if os.name != "nt":
+            run(put("<b onclick=alert(1)>/contigs.fasta", ("chr", first)), put("=1+1\ta\nb/contigs.fasta", ("chr", b1)), "--json", at("n.json"), "--tsv", at("n"), "--html", at("n.html"), "--vcf", at("n"))
+            table = [line.split("\t") for line in read(at("n.summary.tsv")).split("\n")]
+            check("a folder name with HTML, a tab, a line end and a formula stays text", names(at("n.json")) == ["<b onclick=alert(1)>/contigs.fasta", "=1+1\ta\nb/contigs.fasta"] and "<b onclick" not in read(at("n.html"))
+                  and ["genome B", "file", "'=1+1_a_b/contigs.fasta", "text", "The name of the file."] in table and "\n##3GZ_compared_with==1+1_a_b/contigs.fasta\n" in read(at("n.AB.vcf")))
+
         # ---- the example inside the program
         code, out, err = run("--example", "--threads", "4")
         with open(os.path.join(ROOT, "tests", "expected.json"), encoding="utf-8") as file:
             want = json.load(file)["example"]["digest"]
-        check("--example: three pairs, and the expected checksum", code == 0 and [x[:3] for x in out.split("\n")[:3]] == ["AB ", "AC ", "BC "] and f"digest {want}\n" in out, (code, out, err))
+        check("--example: three pairs, and the expected checksum", code == 0 and [x[:9] for x in out.split("\n")[1:4]] == ["A and B: ", "A and C: ", "B and C: "] and f"digest {want}\n" in out, (code, out, err))
     print("\nAll passed." if not failed else f"\n{failed} FAILED")
     return 1 if failed else 0
 

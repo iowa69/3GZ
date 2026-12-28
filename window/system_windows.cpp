@@ -72,6 +72,7 @@ Console::~Console() {
   if (codePage) SetConsoleOutputCP(codePage);
 }
 
+void keepMemorySmall() {}
 void returnMemory() {}
 
 bool openInBrowser(const std::filesystem::path& file) {

@@ -7,6 +7,9 @@
 #include <cstdlib>
 #include <cstring>
 #include <limits>
+#ifdef __GLIBC__
+#include <malloc.h>
+#endif
 
 namespace gz {
 
@@ -26,8 +29,11 @@ struct Pool::Job {
 };
 
 Pool::Pool(int threads) {
-  if (threads <= 0) threads = int(std::max(1u, std::thread::hardware_concurrency()));
-  threads = std::min(threads, 256);
+#ifdef __GLIBC__
+  mallopt(M_ARENA_MAX, 8);                               // the C library of Linux keeps memory apart for each thread: too much if there are many
+#endif
+  if (threads <= 0) threads = std::clamp(int(std::thread::hardware_concurrency()), 1, DEFAULT_THREADS);
+  threads = std::min(threads, MOST_THREADS);
   for (int i = 1; i < threads; i++) {
     try {
       workers.emplace_back([this] {
@@ -48,7 +54,7 @@ Pool::Pool(int threads) {
           if (--job->helpers == 0) job->idle.notify_all();
         }
       });
-    } catch (const std::system_error&) { break; }        // the system gives no more threads: use the ones we have
+    } catch (const std::exception&) { break; }           // no more threads, or no memory for one more: use the ones we have
   }
 }
 
@@ -203,6 +209,23 @@ std::string fixed(double x, int digits) {
   if (digits > 0) out += "." + all.substr(whole);
   return out;
 }
+
+std::string shareText(double part, int digits) {
+  if (part == 0 || part == 1) return part == 0 ? "0%" : "100%";
+  const std::string text = fixed(100 * part, digits), point = digits > 0 ? "." : "";
+  if (part < 1 && text == fixed(100, digits)) return ">99" + point + std::string(std::size_t(digits), '9') + "%";
+  if (part > 0 && text == fixed(0, digits)) return digits > 0 ? "<0." + std::string(std::size_t(digits - 1), '0') + "1%" : "<1%";
+  return text + "%";
+}
+
+std::string withCommas(i64 n) {
+  std::string out = std::to_string(n);
+  const std::size_t first = n < 0 ? 1 : 0;
+  for (std::size_t i = out.size(); i > first + 3;) { i -= 3; out.insert(i, 1, ','); }
+  return out;
+}
+
+std::string many(i64 n, const std::string& one) { return withCommas(n) + " " + one + (n == 1 ? "" : "s"); }
 
 // ---------------------------------------------------------------- SHA-256
 

@@ -1,6 +1,6 @@
 // variants.cpp - turns the alignment into a list of SNPs and indels, segments and counts.
 #include <algorithm>
-#include <cstdlib>
+#include <numeric>
 
 #include "engine.hpp"
 
@@ -85,8 +85,9 @@ void flagZones(std::vector<Variant>& variants, const Genome& genomeA, const Geno
     forEachKmer(seq.data(), std::max(0, from), std::min(int(seq.size()), from + S::k), [&](int, int, u64 kmer) { found = table.find(kmer) >= 0; });
     return found;
   };
-  const auto near = [](const Variant& v, const Variant& other) {
-    return other.block == v.block && std::abs(other.a - v.a) - (other.type == DEL ? other.length : 0) - (v.type == DEL ? v.length : 0) < S::k;
+  // Two neighbours in the list. Only the length of the left one counts: a deletion on the right side begins at its position.
+  const auto near = [](const Variant& left, const Variant& right) {
+    return left.block == right.block && right.a - left.a - (left.type == DEL ? left.length : 0) < S::k;
   };
   eachPart(pool, variants.size(), 256, [&](std::size_t from, std::size_t to) {
     for (std::size_t i = from; i < to; i++) {
@@ -101,7 +102,7 @@ void flagZones(std::vector<Variant>& variants, const Genome& genomeA, const Geno
         const int run = v.type == DEL ? runLength(genomeA.seq, v.a) : runLength(B, v.orientedB);
         if (run >= S::homopolymer && run >= v.length) zone |= HOMOPOLYMER;
       }
-      if ((i > 0 && near(v, variants[i - 1])) || (i + 1 < variants.size() && near(v, variants[i + 1]))) zone |= CLUSTER;
+      if ((i > 0 && near(variants[i - 1], v)) || (i + 1 < variants.size() && near(v, variants[i + 1]))) zone |= CLUSTER;
       v.zone = u8(zone);
     }
   });
@@ -154,13 +155,15 @@ std::vector<Segment> findSegments(const Genome& genome, const Seq& aligned, cons
     }
     if (words) s.elsewhere = double(elsewhere) / words;
     s.repeated = 1 - double(single) / s.length;
+    if (s.elsewhere && *s.elsewhere >= S::copyShare) s.kind = "extra_copy";
   }
   return out;
 }
 
-// Two segments that lie between the same two blocks face each other. If their sizes are similar, both
-// genomes have DNA here, but it is too different to align: a "divergent" segment.
-void pairSegments(std::vector<Segment>& ofA, std::vector<Segment>& ofB, const std::vector<Block>& blocks, int lastB) {
+// Two segments face each other if they lie between the same two blocks, or between the same end of a block and a contig
+// end in both genomes. If their sizes are similar, both genomes have DNA here, but it is too different to align: a
+// "divergent" segment. An extra copy of other DNA is not "too different", so it keeps its name.
+void pairSegments(std::vector<Segment>& ofA, std::vector<Segment>& ofB, const std::vector<Block>& blocks, const Genome& genomeA, const Genome& genomeB) {
   const auto startsAt = [](std::vector<Segment>& list, int p) -> Segment* {        // both lists are sorted by position
     const auto s = std::lower_bound(list.begin(), list.end(), p, [](const Segment& x, int value) { return x.start < value; });
     return s != list.end() && s->start == p ? &*s : nullptr;
@@ -169,15 +172,27 @@ void pairSegments(std::vector<Segment>& ofA, std::vector<Segment>& ofB, const st
     const auto s = std::lower_bound(list.begin(), list.end(), p, [](const Segment& x, int value) { return x.start + x.length < value; });
     return s != list.end() && s->start + s->length == p ? &*s : nullptr;
   };
-  for (std::size_t i = 0; i + 1 < blocks.size(); i++) {
-    const Block &x = blocks[i], &y = blocks[i + 1];
-    if (x.strand != y.strand) continue;
-    const int endB = x.b + x.lengthB;
-    Segment* const s = startsAt(ofA, x.a + x.lengthA);
-    Segment* const t = x.strand ? endsAt(ofB, lastB - endB + 1) : startsAt(ofB, endB);
-    if (!s || !t || s->start + s->length != y.a || endB + t->length != y.b) continue;
-    s->partner = t->length; t->partner = s->length;
-    if (std::min(s->length, t->length) >= S::pairedSize * std::max(s->length, t->length)) s->kind = t->kind = "divergent";
+  const auto isFirst = [](const Genome& genome, const Segment& s) { return s.start == genome.contigs[std::size_t(s.contig)].start; };
+  const auto isLast = [](const Genome& genome, const Segment& s) { const Contig& c = genome.contigs[std::size_t(s.contig)]; return s.start + s.length == c.start + c.length; };
+  const auto pair = [](Segment& s, Segment& t) {
+    if (s.kind == "extra_copy" || t.kind == "extra_copy") return;
+    s.partner = t.length; t.partner = s.length;
+    if (std::min(s.length, t.length) >= S::pairedSize * std::max(s.length, t.length)) s.kind = t.kind = "divergent";
+  };
+  const int sizeB = int(genomeB.seq.size());             // position p on oriented B is sizeB - p on the forward strand, for borders between bases
+  for (std::size_t i = 0; i < blocks.size(); i++) {
+    const Block& x = blocks[i];
+    const int endA = x.a + x.lengthA, endB = x.b + x.lengthB;
+    Segment* s = startsAt(ofA, endA);                    // the right side of the block
+    Segment* t = x.strand ? endsAt(ofB, sizeB - endB) : startsAt(ofB, endB);
+    if (s && t) {
+      const Block* next = i + 1 < blocks.size() && blocks[i + 1].strand == x.strand ? &blocks[i + 1] : nullptr;
+      const bool between = next && endA + s->length == next->a && endB + t->length == next->b;
+      if (between || (isLast(genomeA, *s) && (x.strand ? isFirst(genomeB, *t) : isLast(genomeB, *t)))) pair(*s, *t);
+    }
+    s = endsAt(ofA, x.a);                                // the left side
+    t = x.strand ? startsAt(ofB, sizeB - x.b) : endsAt(ofB, x.b);
+    if (s && t && isFirst(genomeA, *s) && (x.strand ? isLast(genomeB, *t) : isFirst(genomeB, *t))) pair(*s, *t);
   }
 }
 
@@ -207,23 +222,62 @@ Chosen heaviestIncreasing(const std::vector<int>& position, const std::vector<in
   return out;
 }
 
+using Group = std::vector<Block*>;                       // all blocks of one contig of A and one contig of B, sorted by A
+
+// Finds sequence that changed its contig: a plasmid inside the chromosome, or a piece of the chromosome in a plasmid.
+//
+// Two neighbouring blocks on one contig can have their partners on two different contigs of the other genome. Often this
+// only means that the other assembly is broken here. Then both partners reach the end of their contig. But if a partner
+// contig goes on behind this place, with other blocks, the two genomes really join different DNA. So we look at every
+// join of two blocks, along A and along B: first the joins where both partners go on, then those where one goes on.
+// The smaller one of the two groups gets the mark. Blocks that are moved or inverted are left out: we know them already.
+void markOtherContigs(std::vector<Block>& blocks, const std::map<std::pair<int, int>, Group>& groups) {
+  const auto contigOf = [](const Block& x, int side) { return side ? x.contigB : x.contigA; };
+  const auto weight = [](const Group& group) { return std::accumulate(group.begin(), group.end(), i64(0), [](i64 sum, const Block* x) { return sum + x->lengthA; }); };
+  for (const bool both : {true, false}) {
+    std::vector<Block*> along[2];                        // the blocks sorted by their place on A, and on forward B
+    for (Block& block : blocks) if (!block.moved && !block.inverted) along[0].push_back(&block);
+    along[1] = along[0];
+    std::stable_sort(along[1].begin(), along[1].end(), [](const Block* x, const Block* y) { return x->forwardB < y->forwardB; });
+    std::vector<std::size_t> place[2];                   // [index of the block] = its place in this order
+    for (const int side : {0, 1}) {
+      place[side].resize(blocks.size());
+      for (std::size_t i = 0; i < along[side].size(); i++) place[side][std::size_t(along[side][i] - blocks.data())] = i;
+    }
+    // The block after x (step 1) or before x (step -1) on its contig in this genome.
+    const auto neighbour = [&](const Block& x, int side, int step) -> const Block* {
+      const std::size_t i = place[side][std::size_t(&x - blocks.data())];
+      if (step > 0 ? i + 1 == along[side].size() : i == 0) return nullptr;
+      const Block* other = along[side][step > 0 ? i + 1 : i - 1];
+      return contigOf(*other, side) == contigOf(x, side) && !other->moved ? other : nullptr;
+    };
+    for (const int side : {0, 1})
+      for (const Block* x : along[side]) {
+        const Block* y = neighbour(*x, side, 1);
+        const int other = 1 - side;
+        if (x->moved || !y || contigOf(*x, other) == contigOf(*y, other)) continue;
+        const bool xGoesOn = neighbour(*x, other, x->strand ? -1 : 1), yGoesOn = neighbour(*y, other, y->strand ? 1 : -1);
+        if (both ? !xGoesOn || !yGoesOn : !xGoesOn && !yGoesOn) continue;
+        const Group &first = groups.at({x->contigA, x->contigB}), &second = groups.at({y->contigA, y->contigB});
+        for (Block* z : weight(first) < weight(second) ? first : second) z->moved = z->otherContig = true;
+      }
+  }
+}
+
 }  // namespace
 
 // Order and direction of the blocks. For each pair of contigs: the main direction, the start-point
 // offset (circular genomes), and which blocks are inverted or moved.
 std::vector<Note> classifyBlocks(const Genome& genomeA, const Genome& genomeB, Alignment& alignment) {
   const int lastB = int(genomeB.seq.size()) - 1;
-  std::vector<std::vector<Block*>> groups;               // one list for each pair of contigs, in the order of the first block
-  std::map<std::pair<int, int>, std::size_t> groupOf;
+  std::map<std::pair<int, int>, Group> groups;           // one for each pair of contigs
   for (Block& block : alignment.blocks) {
     block.forwardB = block.strand ? lastB - block.b - block.lengthB + 1 : block.b;
     block.contigA = genomeA.contigAt(block.a); block.contigB = genomeB.contigAt(block.forwardB);
-    const auto [place, isNew] = groupOf.try_emplace({block.contigA, block.contigB}, groups.size());
-    if (isNew) groups.emplace_back();
-    groups[place->second].push_back(&block);
+    groups[{block.contigA, block.contigB}].push_back(&block);
   }
   std::vector<Note> notes;
-  for (const std::vector<Block*>& list : groups) {
+  for (const auto& [contigs, list] : groups) {
     const Contig &contigA = genomeA.contigs[std::size_t(list[0]->contigA)], &contigB = genomeB.contigs[std::size_t(list[0]->contigB)];
     i64 weight[2] = {0, 0};
     for (const Block* x : list) weight[x->strand] += x->lengthA;
@@ -244,27 +298,48 @@ std::vector<Note> classifyBlocks(const Genome& genomeA, const Genome& genomeB, A
       offsets.push_back(((along[i] - (list[i]->a - contigA.start)) % contigB.length + contigB.length) % contigB.length);
       offsets.push_back(along[i]);
     }
+    // Does this order go over a start point? The two blocks at this place are neighbours on a circle, or in a contig that
+    // lies across the start point of the other one. The result is the distance between them on the longer contig.
+    const auto distanceAtStart = [&](const std::vector<char>& in) {
+      std::size_t first = list.size(), last = first, before = first, after = first;
+      for (std::size_t i = 0; i < list.size(); i++) {
+        if (!in[i]) continue;
+        if (first == list.size()) first = i;
+        else if (along[i] < along[last]) { before = last; after = i; }
+        last = i;
+      }
+      if (after == list.size()) return 0;                // no
+      const bool useA = contigA.length >= contigB.length;
+      const int size = useA ? contigA.length : contigB.length;
+      const auto distance = [&](std::size_t x, std::size_t y) {                  // from the end of x forward to y
+        return ((useA ? list[y]->a - list[x]->a - list[x]->lengthA : along[y] - along[x] - list[x]->lengthB) % size + size) % size;
+      };
+      return std::min(distance(before, after), distance(last, first));
+    };
+    // Another start point must explain more bases than it leaves out. If not, a moved piece is the simpler explanation.
     Chosen best;
     int bestOffset = 0;
+    i64 withoutOffset = 0;
     std::vector<int> position(list.size());
     for (const int offset : offsets) {
       for (std::size_t i = 0; i < list.size(); i++) position[i] = (along[i] - offset + contigB.length) % contigB.length;
       Chosen chosen = heaviestIncreasing(position, lengths);
-      if (chosen.weight > best.weight) { best = std::move(chosen); bestOffset = offset; }
+      if (offset == 0) withoutOffset = chosen.weight;
+      if (chosen.weight > best.weight && (offset == 0 || chosen.weight - withoutOffset > distanceAtStart(chosen.in))) { best = std::move(chosen); bestOffset = offset; }
     }
     const Block* first = nullptr;
     for (std::size_t i = 0; i < list.size(); i++) {
       list[i]->inverted = list[i]->strand != mainStrand; list[i]->moved = !best.in[i];
-      if (best.in[i] && !first) first = list[i];
+      if (best.in[i] && list[i]->strand == mainStrand && !first) first = list[i];
     }
     if (!(double(weight[mainStrand]) > 0.5 * std::min(contigA.length, contigB.length))) continue;
     if (mainStrand) notes.push_back({"reverse_strand", contigA.name, contigB.name, std::nullopt});
-    if (first && bestOffset != 0) {
-      const int before = first->a - contigA.start;
-      const int base = mainStrand ? first->forwardB + first->lengthB - 1 + before : first->forwardB - before;
-      notes.push_back({"start_point", contigA.name, contigB.name, base - contigB.start + 1});
+    if (first && bestOffset != 0) {                      // the first base of A that has a partner, and this partner
+      const int partner = mainStrand ? first->forwardB + first->lengthB - 1 : first->forwardB;
+      notes.push_back({"start_point", contigA.name, contigB.name, partner - contigB.start + 1, first->a - contigA.start + 1});
     }
   }
+  markOtherContigs(alignment.blocks, groups);
   return notes;
 }
 

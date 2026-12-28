@@ -28,7 +28,9 @@ class Console {
 bool openInBrowser(const std::filesystem::path& file);   // with the program that the user has chosen for .html files
 std::filesystem::path documentsFolder();                 // the folder for the documents of the user; empty if unknown
 
-void returnMemory();                                     // gives freed memory back to the system, where this does not happen by itself
+// Memory that 3GZ does not need any more goes back to the system, where this does not happen by itself.
+void keepMemorySmall();                                  // for large blocks. Call this once, before the first comparison
+void returnMemory();                                     // for all the small ones, after a comparison
 
 // Text is UTF-8 everywhere in 3GZ. Windows stores file names in another way.
 inline std::filesystem::path pathOf(const std::string& utf8) { return std::filesystem::path(std::u8string(utf8.begin(), utf8.end())); }

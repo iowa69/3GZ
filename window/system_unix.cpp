@@ -55,7 +55,14 @@ std::filesystem::path documentsOfDesktop(const std::filesystem::path& home) {
 
 }  // namespace
 
-// The C library of Linux keeps the freed memory of the threads. Without this, 3GZ grows with each comparison.
+// The C library of Linux keeps the freed memory of each thread, and malloc_trim() does not reach all of it. So 3GZ would grow
+// with each comparison, to more than 400 MB. With a fixed limit, each block of 1 MB or more goes back as soon as it is free.
+void keepMemorySmall() {
+#ifdef __GLIBC__
+  mallopt(M_MMAP_THRESHOLD, 1 << 20);
+#endif
+}
+
 void returnMemory() {
 #ifdef __GLIBC__
   malloc_trim(0);

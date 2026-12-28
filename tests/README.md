@@ -23,12 +23,18 @@ add `--engine path/to/3GZ`.
 |---|---|
 | `python3 tests/same_result.py` | The example, a small pair with reads and three genomes of which one is too different give the checksums in `tests/expected.json`: the checksum of the result and of each JSON, TSV and VCF file. They are the same on every system. |
 | `python3 tests/review_cases.py` | 36 small cases. Each one was a mistake in an earlier version. |
-| `python3 tests/command_cases.py` | Options, output files, VCF, summary, exit codes, file names in other languages, a full disk. |
+| `python3 tests/fixed_align.py` | Which base stands opposite which base? Mistakes that the reviews found, for example repeats, plasmids and the start point of a circle. Small genomes, so the right answer is known. |
+| `python3 tests/fixed_numbers.py` | The same for the numbers: core, branches, proteins and AAI, effects, reads. |
+| `python3 tests/fixed_robust.py` | The same for wrong files, full disks, Ctrl+C, two programs at one time, and too little memory. |
+| `python3 tests/fixed_window.py` | The program file, READ-ME-FIRST, the licences and the zips. |
+| `python3 tests/random_genomes.py` | 600 comparisons of small random genomes. A + the reported changes = B, letter by letter, in the tables and in the VCF file. It finds mistakes that nobody planted. |
+| `python3 tests/reasoning_cases.py` | The conclusion: all combinations of the classes, compared with a second program in Python, and 32 planted cases. The first part needs a C++ compiler. `docs/REASONING.md` has the rules. |
+| `python3 tests/command_cases.py` | Options, output files, the short answer, VCF, summary, exit codes, file names in other languages, a full disk. |
 | `python3 tests/threads.py` | 1, 2, 3 and 8 threads, and repeated runs, give the same bytes in every file. |
 | `python3 tests/run_tests.py --quick` | Planted changes in slices, plus one pair of whole genomes. |
 | `python3 tests/run_tests.py --full` | Whole genomes as well. |
 | `build/3GZ --window-test pictures` | Uses the buttons of the real window, and saves pictures of it. It needs a screen. |
-| `python3 tests/old_and_new.py` | 3GZ gives the same numbers as its old version in JavaScript. It needs Node.js. |
+| `python3 tests/old_and_new.py` | Lists every difference to the old version in JavaScript. For random genomes we know the origin of each base, so it also counts which version pairs more bases correctly. It needs Node.js. |
 | `node tests/report_test.mjs chrome example=report.html` | Opens a report of the example in a real browser, shows every pair, and opens every explanation. Also edge, firefox and safari. It needs Node.js 20 and the driver of the browser. |
 
 To make your own test genome with known changes:
@@ -69,11 +75,12 @@ Their author knew the code that writes these files, so these two are less indepe
 
 - Read evidence on real reads. Our reads are simulated: even depth, only wrong letters, no contamination.
 - The `effect` column (synonymous, missense...). Only the words, and that they fit the length, are tested here.
-  `old_and_new.py` shows that they are the same as in the old version.
+  `fixed_numbers.py` has small cases with a known answer.
 - That each reported change is real biology. The tests compare files, not cells.
 - That blocks are the best possible ones. Replay also passes with other correct block borders.
 - The exact values of `ani`, `jaccard`, `sharedKmers`, `kmerDepth`, `seen`, `qv` and the protein results. Only the
-  100% case is tested here, and `old_and_new.py` compares them with the old version.
+  100% case is tested here. `fixed_numbers.py` tests some of them with small cases, and `docs/VALIDATION.md` compares
+  them with other tools.
 - `caution` mode, and most numbers in the HTML report.
 - Comparison with an independent tool such as MUMmer. That is a separate check: see `docs/VALIDATION.md`.
 - All genomes. The data is *B. subtilis* and *Prochlorococcus* only. The planted changes are random, real evolution is not.

@@ -7,7 +7,6 @@
 #include <cstdio>
 #include <cstring>
 #include <new>
-#include <random>
 #include <stdexcept>
 #include <system_error>
 #include <utility>
@@ -19,30 +18,17 @@ namespace fs = std::filesystem;
 
 namespace gz {
 
-namespace {
-
-const char* const NO_MEMORY = "This computer does not have enough free memory for these genomes. Close other programs, and try again. Your files are not damaged.";
-
-// A folder for the example genomes: they are inside 3GZ, and the engine reads files. It is removed again at the end.
-class TemporaryFolder {
- public:
-  TemporaryFolder() {
-    std::random_device chance;
-    std::error_code problem;
-    const fs::path place = fs::temp_directory_path(problem);
-    for (int attempt = 0; attempt < 100 && !problem && path.empty(); attempt++) {
-      const fs::path name = place / ("3GZ-example-" + std::to_string(chance()));
-      if (fs::create_directory(name, problem)) path = name;
-    }
-    if (path.empty()) throw InputError("3GZ cannot write the example genomes: this computer has no temporary folder, or it is full.");
-  }
-  ~TemporaryFolder() { std::error_code ignored; fs::remove_all(path, ignored); }
-  TemporaryFolder(const TemporaryFolder&) = delete;
-  TemporaryFolder& operator=(const TemporaryFolder&) = delete;
-  fs::path path;
-};
-
-}  // namespace
+Outcome Outcome::of(const std::exception_ptr& problem) {
+  Outcome out;
+  try { std::rethrow_exception(problem); }
+  catch (const Stopped&) { out.kind = STOPPED; }
+  catch (const InputError& e) { out.kind = REFUSED; out.text = e.what(); }
+  catch (const std::bad_alloc&) { out.kind = NO_MEMORY; }
+  catch (const std::length_error&) { out.kind = NO_MEMORY; }
+  catch (const std::exception& e) { out.text = e.what(); }
+  catch (...) { out.text = "unknown error"; }
+  return out;
+}
 
 Work::~Work() {
   stop();
@@ -57,21 +43,14 @@ void Work::start(std::vector<Input> inputs) {
   outcome = {};
   thread = std::thread([this, list = std::move(inputs)]() mutable {
     try { run(std::move(list)); }
-    catch (const Stopped&) { outcome.kind = Outcome::STOPPED; }
-    catch (const InputError& e) { outcome.kind = Outcome::REFUSED; outcome.text = e.what(); }
-    catch (const std::bad_alloc&) { outcome.kind = Outcome::REFUSED; outcome.text = NO_MEMORY; }
-    catch (const std::length_error&) { outcome.kind = Outcome::REFUSED; outcome.text = NO_MEMORY; }
-    catch (const std::exception& e) { outcome.kind = Outcome::FAILED; outcome.text = e.what(); }
-    catch (...) { outcome.kind = Outcome::FAILED; outcome.text = "unknown error"; }
+    catch (...) { outcome = Outcome::of(std::current_exception()); }
     returnMemory();
     done = true;
   });
 }
 
 void Work::run(std::vector<Input> inputs) {
-  std::unique_ptr<TemporaryFolder> example;
-  if (inputs.empty()) { example = std::make_unique<TemporaryFolder>(); inputs = writeExamples(example->path); }
-
+  if (inputs.empty()) inputs = exampleInputs();
   Pool pool;
   Run job(pool);
   job.stop = &stopping;
@@ -161,7 +140,8 @@ std::string reportNameOf(const std::vector<Genome>& genomes, const std::string& 
 }
 
 fs::path saveLists(const Comparison& c, const fs::path& place, const std::string& name) {
-  const fs::path folder = freeName(place, name, "", [](const fs::path& path) {
+  std::error_code none;                                  // on a Mac, the dialog for a folder also lets the user choose a file
+  const fs::path folder = freeName(fs::is_regular_file(place, none) ? place.parent_path() : place, name, "", [](const fs::path& path) {
     std::error_code problem;
     if (fs::create_directory(path, problem)) return true;
     if (problem) throw InputError(textOf(path.parent_path()) + ": 3GZ cannot make a new folder here (" + problem.message() + ").");

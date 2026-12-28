@@ -10,10 +10,21 @@
 namespace gz {
 namespace {
 
-struct Place { const std::string& contig; int position; };   // position counts from 1
+std::string oneLine(std::string text) {                  // a file name may hold any character, also a line end or a tab
+  for (char& x : text) if ((x >= 0 && x < ' ') || x == 127) x = '_';
+  return text;
+}
+
+// A name from a file, for a cell of a table. A spreadsheet program reads a cell that begins with = + - or @ as a formula, and a formula can do harm.
+// An apostrophe in front makes it text.
+std::string cellText(const std::string& name) {
+  return (!name.empty() && std::string_view("=+-@").find(name[0]) != std::string_view::npos ? "'" : "") + oneLine(name);
+}
+
+struct Place { std::string contig; int position; };      // position counts from 1
 Place placeOf(const Genome& genome, int p) {
   const Contig& c = genome.contigs[std::size_t(genome.contigAt(p))];
-  return {c.name, p - c.start + 1};
+  return {cellText(c.name), p - c.start + 1};
 }
 
 // One line of a table: values with tabs between them.
@@ -30,21 +41,39 @@ class Row {
   bool first = true;
 };
 
+std::string decimal(double x) {                          // at most 10 decimals, without zeros at the end
+  std::string out = fixed(x, 10);
+  while (out.back() == '0') out.pop_back();
+  if (out.back() == '.') out.pop_back();
+  return out;
+}
+std::string decimal(const std::optional<double>& x) { return x ? decimal(*x) : "-"; }
+
 const char* strandText(int strand) { return strand ? "-" : "+"; }
 const char* yesNo(bool x) { return x ? "yes" : "no"; }
 char letterOf(u8 code) { return "ACGTN|"[code]; }
+
+const char* aminoName(int code) {                        // in the order of AMINO; -1 = there is none
+  static const char* const names[] = {"-", "Ala", "Arg", "Asn", "Asp", "Cys", "Gln", "Glu", "Gly", "His", "Ile", "Leu", "Lys", "Met", "Phe", "Pro", "Ser", "Thr", "Trp", "Tyr", "Val", "stop", "unknown"};
+  return names[code + 1];
+}
 
 // The bases that only the second genome has, on the strand of the first genome.
 std::string insertedBases(const Variant& v, int strand, const Genome& b) { return letters(strand ? b.reverse : b.seq, v.orientedB, v.orientedB + v.length); }
 
 }  // namespace
 
+// The last columns: codon counts from 1 in the predicted gene, protein_length is its number of amino acids in the first genome, and all SNPs of one codon
+// are read together. For an indel that brings a stop codon, codon is the place of this stop codon. reads_a_own = how many of the reads of the first genome
+// show the base of the first genome, and reads_a_other = the base of the second genome (medians of 21-mers). reads_b in the same way.
 std::string variantsTsv(const Comparison& c) {
-  std::string out = "pair\ta_contig\ta_pos\ttype\tref\talt\tlength\tb_contig\tb_pos\tstrand\tzone\ta_pos_last\torf\teffect\treads_a\treads_b\n";
+  std::string out = "pair\ta_contig\ta_pos\ttype\tref\talt\tlength\tb_contig\tb_pos\tstrand\tzone\ta_pos_last\torf\teffect\treads_a\treads_b"
+    "\tcodon\taa_from\taa_to\tprotein_length\treads_a_own\treads_a_other\treads_b_own\treads_b_other\n";
   for (std::size_t i = 0; i < c.pairs.size(); i++) {
     const PairResult& pair = c.pairs[i];
     if (!pair.alignable()) continue;                     // too different: a list of SNPs would mislead, as in the report
     const Genome &a = c.genomeOf(pair.first), &b = c.genomeOf(pair.second);
+    const std::vector<Orf>& genes = c.orfs[std::size_t(pair.first - 'A')].list;
     for (const Variant& v : c.details[i].variants) {
       const int strand = c.details[i].blocks[std::size_t(v.block)].strand;
       const Place inA = placeOf(a, v.a), inB = placeOf(b, v.b);
@@ -54,20 +83,22 @@ std::string variantsTsv(const Comparison& c) {
       else if (v.type == DEL) row << letters(a.seq, v.a, v.a + v.length) << "-";
       else row << "-" << insertedBases(v, strand, b);
       row << v.length << inB.contig << inB.position << strandText(strand) << zoneText(v.zone) << inA.position + v.last - v.a
-          << (v.orf >= 0 ? std::to_string(v.orf + 1) : "-") << EFFECT_NAME[v.effect] << VERDICT_NAME[v.reads[0].verdict] << VERDICT_NAME[v.reads[1].verdict];
+          << (v.orf >= 0 ? std::to_string(v.orf + 1) : "-") << EFFECT_NAME[v.effect] << VERDICT_NAME[v.reads[0].verdict] << VERDICT_NAME[v.reads[1].verdict]
+          << (v.codon ? std::to_string(v.codon) : "-") << aminoName(v.aaFrom) << aminoName(v.aaTo) << (v.orf >= 0 ? std::to_string(genes[std::size_t(v.orf)].aa) : "-");
+      for (const Evidence& reads : v.reads) row << decimal(reads.own) << decimal(reads.other);
     }
   }
   return out;
 }
 
 std::string blocksTsv(const Comparison& c) {
-  std::string out = "pair\tblock\ta_contig\ta_start\ta_end\tb_contig\tb_start\tb_end\tstrand\tmatches\tmismatches\tinverted\tmoved\n";
+  std::string out = "pair\tblock\ta_contig\ta_start\ta_end\tb_contig\tb_start\tb_end\tstrand\tmatches\tmismatches\tinverted\tmoved\tother_contig\n";
   for (std::size_t i = 0; i < c.pairs.size(); i++) {
     int number = 0;
     for (const Block& x : c.details[i].blocks) {
       const Place inA = placeOf(c.genomeOf(c.pairs[i].first), x.a), inB = placeOf(c.genomeOf(c.pairs[i].second), x.forwardB);
       Row(out) << c.pairs[i].name << ++number << inA.contig << inA.position << inA.position + x.lengthA - 1 << inB.contig << inB.position << inB.position + x.lengthB - 1
-               << strandText(x.strand) << x.matches << x.mismatches << yesNo(x.inverted) << yesNo(x.moved);
+               << strandText(x.strand) << x.matches << x.mismatches << yesNo(x.inverted) << yesNo(x.moved) << yesNo(x.otherContig);
     }
   }
   return out;
@@ -131,15 +162,19 @@ std::vector<std::string> vcfNames(const Genome& genome) {
   return out;
 }
 
+// VCF knows only A, C, G, T and N. An ambiguity code becomes its first base in the alphabet, for example A for R (A or G), as VCF 4.3 wants it.
+// text = the bases of the genome from this position. On the reverse strand we need the first base of the complement.
+void useFirstBases(std::string& text, const Genome& genome, int from, int strand) {
+  const int last = int(genome.seq.size()) - 1, size = int(text.size()), lowest = strand ? last - (from + size - 1) : from;
+  auto code = std::lower_bound(genome.ambiguous.begin(), genome.ambiguous.end(), std::pair(lowest, '\0'));
+  for (; code != genome.ambiguous.end() && code->first < lowest + size; ++code)
+    text[std::size_t(strand ? last - code->first - from : code->first - from)] = (strand ? "CAAGCAAAAC" : "ACGACACAAA")[std::string_view("RYKMSWBDHV").find(code->second)];
+}
+
 std::string infoText(std::string_view text) {            // spaces, and the characters that have a meaning in INFO
   std::string out;
   for (const char x : text) out += x == ' ' ? "_" : x == ';' || x == '=' || x == ',' || x == '%' ? percentCode(x) : std::string(1, x);
   return out;
-}
-
-std::string oneLine(std::string text) {                  // a file name may hold any character, also a line end or a tab
-  for (char& x : text) if ((x >= 0 && x < ' ') || x == 127) x = '_';
-  return text;
 }
 
 std::string quoted(const std::string& text) {
@@ -174,12 +209,14 @@ std::string variantsVcf(const Comparison& c, std::size_t pair) {
     "##INFO=<ID=B_STRAND,Number=1,Type=String,Description=\"Strand of " + second + " that is aligned with " + first + "\">\n"
     "##INFO=<ID=GENE,Number=.,Type=Integer,Description=\"Number of the predicted gene of " + first + ", as in the table of variants\">\n"
     "##INFO=<ID=EFFECT,Number=.,Type=String,Description=\"Effect on the predicted gene\">\n"
+    "##INFO=<ID=AACHANGE,Number=.,Type=String,Description=\"Amino acid, number of the codon in the gene, new amino acid (* = stop). All SNPs of one codon are read together, so they have the same value\">\n"
     "##INFO=<ID=READS_1,Number=.,Type=String,Description=\"What the reads of " + first + " say about its own allele\">\n"
     "##INFO=<ID=READS_2,Number=.,Type=String,Description=\"What the reads of " + second + " say about its own allele\">\n"
     "#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\n";
   if (!result.alignable()) return out;
 
   const std::vector<Variant>& list = detail.variants;
+  const auto basesOfA = [&a](int from, int to) { std::string text = letters(a.seq, from, to); useFirstBases(text, a, from, 0); return text; };
   for (std::size_t i = 0; i < list.size();) {
     const Variant& v = list[i];
     const int strand = detail.blocks[std::size_t(v.block)].strand;
@@ -193,20 +230,26 @@ std::string variantsVcf(const Comparison& c, std::size_t pair) {
       const auto startOf = [](const Variant& w) { return w.type == DEL ? w.a : w.a + 1; };   // the next base of A after the base before
       const int from = startOf(v);
       int to = from;                                     // A[from, to) is missing in the second genome
-      for (; i < list.size() && list[i].type != SNP && list[i].block == v.block && startOf(list[i]) == to; i++)
-        if (list[i].type == DEL) to += list[i].length; else alt += insertedBases(list[i], strand, b);
-      ref = letters(a.seq, from, to);
+      for (; i < list.size() && list[i].type != SNP && list[i].block == v.block && startOf(list[i]) == to; i++) {
+        if (list[i].type == DEL) { to += list[i].length; continue; }
+        std::string extra = insertedBases(list[i], strand, b);
+        useFirstBases(extra, b, list[i].orientedB, strand);
+        alt += extra;
+      }
+      ref = basesOfA(from, to);
       type = ref.empty() ? "INS" : alt.empty() ? "DEL" : "DELINS";
       // VCF wants the base before the change. Before the first base of a contig it wants the base after the change.
-      if (from > a.contigs[contig].start) { at = from - 1; const char base = letterOf(a.seq[std::size_t(at)]); ref.insert(ref.begin(), base); alt.insert(alt.begin(), base); }
-      else { at = from; const char base = letterOf(a.seq[std::size_t(to)]); ref += base; alt += base; }
+      if (from > a.contigs[contig].start) { at = from - 1; const std::string base = basesOfA(at, from); ref = base + ref; alt = base + alt; }
+      else { at = from; const std::string base = basesOfA(to, to + 1); ref += base; alt += base; }
     }
-    std::string genes, effects, reads[2];
+    std::string genes, effects, changes, reads[2];
     const auto add = [](std::string& values, const std::string& value) { values += (values.empty() ? "" : ",") + value; };
     for (std::size_t j = begin; j < i; j++) {
       zone |= list[j].zone;
       if (list[j].orf >= 0) add(genes, std::to_string(list[j].orf + 1));
       add(effects, infoText(EFFECT_NAME[list[j].effect]));
+      const auto amino = [](int code) { const std::string name = aminoName(code); return name == "stop" ? "*" : name == "unknown" ? "?" : name; };
+      if (list[j].aaFrom >= 0) add(changes, amino(list[j].aaFrom) + std::to_string(list[j].codon) + amino(list[j].aaTo));
       for (const int side : {0, 1}) if (list[j].reads[side].verdict != NOT_TESTED) add(reads[side], VERDICT_NAME[list[j].reads[side].verdict]);
     }
     std::string filter = zone ? zoneText(zone) : "PASS";
@@ -215,6 +258,7 @@ std::string variantsVcf(const Comparison& c, std::size_t pair) {
     std::string info = "TYPE=" + std::string(type) + ";B_CONTIG=" + infoText(namesB[contigB]) + ";B_POS=" + std::to_string(v.b - b.contigs[contigB].start + 1) + ";B_STRAND=" + strandText(strand);
     if (!genes.empty()) info += ";GENE=" + genes;
     info += ";EFFECT=" + effects;
+    if (!changes.empty()) info += ";AACHANGE=" + changes;
     if (!reads[0].empty()) info += ";READS_1=" + reads[0];
     if (!reads[1].empty()) info += ";READS_2=" + reads[1];
     Row(out) << namesA[contig] << at - a.contigs[contig].start + 1 << "." << ref << alt << "." << filter << info;
@@ -222,17 +266,11 @@ std::string variantsVcf(const Comparison& c, std::size_t pair) {
   return out;
 }
 
-// ---------------------------------------------------------------- the summary: every number of the report
+// ---------------------------------------------------------------- the summary: the main numbers
 
 namespace {
 
-std::string decimal(double x) {                          // at most 10 decimals, without zeros at the end
-  std::string out = fixed(x, 10);
-  while (out.back() == '0') out.pop_back();
-  if (out.back() == '.') out.pop_back();
-  return out;
-}
-std::string decimal(const std::optional<double>& x) { return x ? decimal(*x) : "-"; }
+std::string rowName(std::string text) { std::replace_if(text.begin(), text.end(), [](char x) { return x == ' ' || x == '-'; }, '_'); return text; }
 std::string percent(double part, double whole) { return whole > 0 ? decimal(100 * part / whole) : "-"; }
 
 struct Summary {
@@ -243,7 +281,7 @@ struct Summary {
 
 void addGenome(Summary& s, const Genome& g, const GenomeResult& r) {
   s.scope = "genome " + std::string(1, g.label);
-  s.add("file", oneLine(g.file), "text", "The name of the file.");
+  s.add("file", cellText(g.file), "text", "The name of the file.");
   s.add("length", g.length, "bases", "All letters of the sequence, with unknown letters.");
   s.add("contigs", i64(g.contigs.size()), "contigs", "The number of separate sequences in the file.");
   s.add("n50", g.n50, "bases", "Half of the assembly is in contigs of this length or longer.");
@@ -254,6 +292,7 @@ void addGenome(Summary& s, const Genome& g, const GenomeResult& r) {
   s.add("distinct_kmers", r.distinctKmers, "21-mers", "Different words of 21 bases. A word and its reverse complement count as one.");
   s.add("total_kmers", r.totalKmers, "21-mers", "All words of 21 bases, with their copies.");
   s.add("predicted_proteins", r.orfs, "proteins", "Open reading frames of 100 amino acids or more.");
+  s.add("bases_in_genes", decimal(100 * r.coding), "percent", "Bases that lie in a predicted gene.");
   s.add("gc_window", r.gcWindow, "bases", "The size of one window in the graph of the GC content.");
   s.add("sha256", r.sha256, "text", "Checksum of the sequence. Two genomes with the same checksum have the same bases.");
   s.add("canonical_sha256", r.canonical, "text", "A checksum that stays the same if a file starts at another point of the circle, on the other strand, or with another order of the contigs.");
@@ -275,6 +314,8 @@ void addReads(Summary& s, const Genome& g, const ReadStats& r) {
   s.add("missing_kmers", r.missing, "21-mers", "Different 21-mers of the assembly that do not occur in the reads.");
   s.add("reads_in_assembly", decimal(100 * r.foundShare), "percent", "21-mers of the reads that also occur in the assembly.");
   s.add("qv", decimal(r.qv), "Phred", "Quality value of the assembly: -10 x log10(probability of a wrong base). There is no value if no 21-mer is missing.");
+  s.add("unsupported_places", r.unsupportedCount, "places", "Places of the assembly that no read supports.");
+  s.add("unsupported_bases", r.unsupportedBases, "bases", "All bases of these places.");
   s.add("allele_limit", r.threshold, "reads", "An allele needs at least this many reads to be supported.");
 }
 
@@ -340,7 +381,7 @@ void addPair(Summary& s, const Comparison& c, const PairResult& p, const PairDet
     for (const auto& [zone, words] : zones) {
       i64 snps = 0, indels = 0;
       for (const Variant& v : d.variants) if (zone ? v.zone & zone : !v.zone) (v.type == SNP ? snps : indels)++;
-      s.add("snps_" + zoneText(zone), snps, "SNPs", "SNPs " + words + ".");
+      if (zone != HOMOPOLYMER) s.add("snps_" + zoneText(zone), snps, "SNPs", "SNPs " + words + ".");   // this zone is only for indels: the length of a run is hard to read, its letter is not
       s.add("indels_" + zoneText(zone), indels, "indels", "Insertions and deletions " + words + ".");
     }
     int windows = 0, withoutSnp = 0;
@@ -359,7 +400,13 @@ void addPair(Summary& s, const Comparison& c, const PairResult& p, const PairDet
   }
   s.add("blocks", p.blocks, "blocks", "Aligned pieces. Every base is in at most one block.");
   s.add("inverted_blocks", p.inverted, "blocks", "Blocks on the other strand than most of their contig.");
-  s.add("moved_blocks", p.moved, "blocks", "Blocks that are not in the common order.");
+  s.add("moved_blocks", p.moved, "blocks", "Blocks that are not in the common order, or that are now in another contig.");
+  int notes = 0;
+  for (const Note& note : p.notes) {
+    const std::string name = note.code + "_" + std::to_string(++notes), inA = "contig " + oneLine(note.contigA) + " of genome " + A, inB = "contig " + oneLine(note.contigB) + " of genome " + B;
+    if (note.firstBaseOfAInB) s.add(name, *note.firstBaseOfAInB, "position", "Base " + std::to_string(note.firstAlignedBaseOfA) + " of " + inA + " stands opposite this base of " + inB + ". The file starts at another point of the circle.");
+    else s.add(name, "yes", "yes or no", "The file has the other strand of " + inB + " than of " + inA + ".");
+  }
 
   const Events events = eventsOf(d);
   const auto addEvent = [&](const std::string& name, const Event& e, const std::string& words) {
@@ -377,13 +424,15 @@ void addPair(Summary& s, const Comparison& c, const PairResult& p, const PairDet
   s.add("protein_pairs_identical", p.proteinsIdentical, "pairs", "Pairs of proteins with exactly the same amino acids in the aligned part.");
   s.add("proteins_of_" + A + "_with_partner", percent(p.proteinPairs, p.proteinsA), "percent", "Predicted proteins of genome " + A + " that are in a pair.");
   s.add("proteins_of_" + B + "_with_partner", percent(p.proteinPairs, p.proteinsB), "percent", "Predicted proteins of genome " + B + " that are in a pair.");
+  const char* const reasons[LONES] = {"the other genome has exactly this protein, but fewer copies of it", "the most similar protein of the other genome is closer to another protein",
+    "no protein of the other genome has 30% identity or more, and a coverage of 70% or more"};
+  for (const auto& [label, alone] : {std::pair(A, p.aloneA), std::pair(B, p.aloneB)})
+    for (std::size_t why = 0; why < LONES; why++) s.add("proteins_alone_" + label + "_" + rowName(LONE_NAME[why]), alone[why], "proteins", "Predicted proteins of genome " + label + " without a partner: " + reasons[why] + ".");
   if (p.alignable()) {
     const char* const words[EFFECTS] = {"outside all predicted genes", "that do not change the amino acid", "that change one amino acid", "that make a new stop codon", "that remove a stop codon", "in a start codon",
-      "that shift the reading frame", "that add or remove complete codons only", "that cut a predicted gene or remove it", "in a codon with an unknown base"};
+      "that shift the reading frame", "that keep the reading frame, and bring no new stop codon into the protein", "that cut a predicted gene or remove it", "that give a codon with an unknown base"};
     for (std::size_t e = 0; e < EFFECTS; e++) {
-      std::string name = "effect_" + std::string(EFFECT_NAME[e]);
-      std::replace_if(name.begin(), name.end(), [](char x) { return x == ' ' || x == '-'; }, '_');
-      s.add(name, p.byEffect[e], "variants", std::string("SNPs and indels ") + words[e] + ".");
+      s.add("effect_" + rowName(EFFECT_NAME[e]), p.byEffect[e], "variants", std::string("SNPs and indels ") + words[e] + ".");
     }
   }
   for (const auto& [genome, j] : p.reads) {
@@ -395,13 +444,34 @@ void addPair(Summary& s, const Comparison& c, const PairResult& p, const PairDet
   }
 }
 
-void addThree(Summary& s, const Three& t) {
+void addThree(Summary& s, const Comparison& c) {
+  const Three& t = *c.three;
   s.scope = "three genomes";
-  s.add("core", t.core, "bases", "Bases of genome A that are aligned in both other genomes.");
+  s.add("core", t.core, "bases", "Positions where the three alignments agree: A-B, A-C and B-C put the same three known bases side by side.");
+  s.add("left_out", t.leftOut, "bases", "Bases of genome A with a partner in B and in C, but the three alignments do not agree there (repeats), or the place of an indel is not certain. They are not in the core.");
+  for (const Genome& g : c.genomes) s.add(std::string("core_part_") + g.label, percent(t.core, g.length), "percent", std::string("The core divided by the length of genome ") + g.label + ".");
   const std::pair<const char*, int> odd[] = {{"A", t.oddA}, {"B", t.oddB}, {"C", t.oddC}};
-  for (const auto& [genome, count] : odd) s.add(std::string("odd_") + genome, count, "bases", std::string("Core positions where only genome ") + genome + " has a different base.");
+  for (const auto& [genome, count] : odd) s.add(std::string("odd_") + genome, count, "bases", std::string("Private SNPs: core positions where only genome ") + genome + " has a different base.");
   s.add("all_differ", t.allDiffer, "bases", "Core positions where the three genomes have three different bases.");
-  if (t.branch) for (std::size_t i = 0; i < 3; i++) s.add(std::string("branch_") + "ABC"[i], decimal(100 * (*t.branch)[i]), "percent", std::string("Distance of genome ") + "ABC"[i] + " from the common point of the three genomes.");
+  for (const auto& [x, y] : {std::pair(0, 1), std::pair(0, 2), std::pair(1, 2)}) {
+    const std::string name = {char('A' + x), char('A' + y)}, genomes = std::string("genomes ") + name[0] + " and " + name[1];
+    s.add("core_snps_" + name, t.differences(x, y), "SNPs", "Differences between " + genomes + " in the core.");
+    s.add("core_snps_per_1000_" + name, t.core ? decimal(1000.0 * t.differences(x, y) / t.core) : "-", "SNPs per 1,000 bases", "Differences between " + genomes + " divided by the core, times 1,000.");
+  }
+  if (t.branch) for (std::size_t i = 0; i < 3; i++) s.add(std::string("branch_") + "ABC"[i], decimal(100 * (*t.branch)[i]), "percent", std::string("Distance of genome ") + "ABC"[i] + " from the common point of the three genomes: its private SNPs, and half of the positions where all three differ, divided by the core.");
+}
+
+// The numbers of each contig. They stand at the end, because a draft genome can have many contigs.
+void addContigs(Summary& s, const Genome& g, const GenomeResult& r) {
+  for (std::size_t i = 0; i < g.contigs.size(); i++) {
+    const Contig& c = g.contigs[i];
+    s.scope = "contig " + std::to_string(i + 1) + " of genome " + std::string(1, g.label);
+    s.add("name", cellText(c.name), "text", "The first word of the header line.");
+    s.add("length", c.length, "bases", "All letters of this contig.");
+    s.add("gc", percent(c.gc, c.known), "percent", "GC content of this contig.");
+    s.add("unknown", c.unknown, "bases", "Unknown letters of this contig.");
+    if (r.reads && i < r.reads->contigDepth.size()) s.add("kmer_depth", decimal(r.reads->contigDepth[i]), "x", "Median number of times that a unique 21-mer of this contig occurs in the reads.");
+  }
 }
 
 }  // namespace
@@ -421,8 +491,15 @@ std::string summaryTsv(const Comparison& c) {
       : "in genomes " + genomes.substr(0, 1) + " and " + genomes.substr(1) + ", but not in the third genome.";
     s.add("kmers_" + genomes, count, "21-mers", "Different 21-mers that occur " + where);
   }
+  for (const auto& [genomes, count] : c.proteinGroups) {
+    const std::string where = genomes.size() == 1 ? "only in genome " + genomes + "." : genomes.size() == 3 ? "in all three genomes." : "in genomes " + genomes.substr(0, 1) + " and " + genomes.substr(1) + (c.genomes.size() == 3 ? ", but not in the third genome." : ".");
+    s.add("protein_groups_" + genomes, count, "groups", "Groups of matching proteins that are " + where + " Partners, and extra copies of the same protein, are in one group.");
+  }
   for (std::size_t i = 0; i < c.pairs.size(); i++) addPair(s, c, c.pairs[i], c.details[i]);
-  if (c.three) addThree(s, *c.three);
+  if (c.three) addThree(s, c);
+  for (std::size_t i = 0; i < c.genomes.size(); i++) addContigs(s, c.genomes[i], c.genomeResults[i]);
+  s.scope = "all";
+  for (std::size_t i = 0; i < c.warnings.size(); i++) s.add("warning_" + std::to_string(i + 1), c.warnings[i].code, "text", oneLine(c.warnings[i].text));
   return s.out;
 }
 

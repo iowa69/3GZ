@@ -2,8 +2,8 @@
 #include <algorithm>
 #include <charconv>
 #include <numeric>
-#include <system_error>
 
+#include "conclusion.hpp"
 #include "engine.hpp"
 
 namespace gz {
@@ -14,6 +14,21 @@ constexpr int WINDOW = 1000;                             // bp, for the landscap
 
 std::string labelOf(std::size_t genome) { return std::string(1, char('A' + genome)); }
 std::size_t pairCount(std::size_t genomes) { return genomes == 3 ? 3 : 1; }
+
+// The files of each genome, with their names for the user: the assembly first, then the reads.
+std::vector<std::vector<SourceFile>> filesOf(const std::vector<Input>& inputs) {
+  std::vector<std::filesystem::path> paths;
+  for (const Input& input : inputs) { paths.push_back(input.fasta); paths.insert(paths.end(), input.reads.begin(), input.reads.end()); }
+  const std::vector<std::string> names = shownNames(paths);
+  std::vector<std::vector<SourceFile>> out;
+  std::size_t next = 0;
+  for (const Input& input : inputs) {
+    std::vector<SourceFile>& files = out.emplace_back();
+    files.push_back({input.fasta, names[next++], input.memory});
+    for (const std::filesystem::path& reads : input.reads) files.push_back({reads, names[next++]});
+  }
+  return out;
+}
 
 // What the levels share, for each genome. It is not needed any more when all pairs are ready.
 struct Prepared {
@@ -27,6 +42,7 @@ void prepareGenomes(Comparison& c, Prepared& ready, Run& run) {
   const std::size_t n = c.genomes.size();
   ready.tables.resize(n); ready.unique.resize(n); ready.tetra.resize(n); ready.counts.resize(n);
   c.genomeResults.resize(n); c.orfs.resize(n);
+  std::vector<double> code4(n);                          // part of the genome in genes if TGA is not a stop codon, only tested if S::lowCoding asks for it
   // Five kinds of work for each genome, all independent. The long ones come first.
   run.pool.each(5 * n, [&](std::size_t item) {
     const std::size_t i = item % n, kind = item / n;
@@ -41,8 +57,11 @@ void prepareGenomes(Comparison& c, Prepared& ready, Run& run) {
       result.distinctKmers = ready.tables[i].distinct; result.totalKmers = ready.tables[i].total;
       result.repeated = 1 - double(std::accumulate(ready.unique[i].begin(), ready.unique[i].end(), 0)) / genome.known;
     } else if (kind == 1) {
+      const auto inGenes = [&](const Orfs& orfs) { return 1 - double(std::count(orfs.owner.begin(), orfs.owner.end(), -1) - (i64(genome.seq.size()) - genome.length)) / genome.length; };
       c.orfs[i] = predictOrfs(genome);
       result.orfs = int(c.orfs[i].list.size());
+      result.coding = inGenes(c.orfs[i]);
+      if (result.coding < S::lowCoding) code4[i] = inGenes(predictOrfs(genome, 4));
     } else if (kind == 2) {
       result.canonical = canonicalChecksum(genome, run);
     } else if (kind == 3) {
@@ -53,25 +72,39 @@ void prepareGenomes(Comparison& c, Prepared& ready, Run& run) {
       result.gcTrack = gcWindows(genome, result.gcWindow);
     }
   });
+  for (std::size_t i = 0; i < n; i++)
+    if (code4[i] >= S::lowCoding)
+      c.warnings.push_back({"genetic_code", "Genome " + labelOf(i) + ": the predicted genes cover only " + fixed(100 * c.genomeResults[i].coding, 1) + "% of the bases, but " + fixed(100 * code4[i], 1) +
+        "% if the codon TGA is not a stop codon. This genome may use genetic code 4, as Mycoplasma and Spiroplasma do. 3GZ uses code 11, so then the predicted genes, the AAI and the effects of the differences are wrong."});
 }
 
-void useReads(const std::vector<Input>& inputs, Comparison& c, Prepared& ready, Run& run) {
+void useReads(const std::vector<std::vector<SourceFile>>& files, Comparison& c, Prepared& ready, Run& run) {
   const std::size_t n = c.genomes.size();
   std::vector<const KmerTable*> tables;
   for (const KmerTable& table : ready.tables) tables.push_back(&table);
   std::vector<Warnings> warnings(n);
   run.pool.each(n, [&](std::size_t i) {
-    if (inputs[i].reads.empty()) return;
+    if (files[i].size() == 1) return;
     const std::string who = "Reads of genome " + labelOf(i) + ": ";
     run.step("Counting reads of genome " + labelOf(i));
     ReadStats stats;
-    ready.counts[i] = countReads(inputs[i].reads, tables, int(i), c.genomes[i].length, stats, warnings[i], run);
-    assessAssembly(ready.tables[i], ready.counts[i][i], c.genomes[i].length, stats);
+    ready.counts[i] = countReads(std::span(files[i]).subspan(1), tables, int(i), c.genomes[i].length, stats, warnings[i], run);
+    assessAssembly(c.genomes[i], ready.tables[i], ready.counts[i][i], c.genomeResults[i].gcWindow, stats, run.pool);
     if (stats.kmerDepth < 10) warnings[i].push_back({"low_depth", who + "the depth is only " + number(stats.kmerDepth) + "x. The read evidence is weak."});
     if (stats.seen < 0.9) warnings[i].push_back({"reads_do_not_fit", who + fixed(100 * (1 - stats.seen), 1) + "% of the assembly is not in the reads. These reads may come from another sample."});
     c.genomeResults[i].reads = std::move(stats);
   });
   for (Warnings& list : warnings) c.warnings.insert(c.warnings.end(), list.begin(), list.end());
+}
+
+// Counts the ones of a mask in windows along the genome. Each contig begins with a new window.
+std::vector<int> onesInWindows(const Genome& genome, const Seq& mask) {
+  std::vector<int> out;
+  for (const Contig& c : genome.contigs) {
+    const auto start = mask.begin() + c.start;
+    for (int p = 0; p < c.length; p += WINDOW) out.push_back(int(std::count(start + p, start + std::min(c.length, p + WINDOW), u8(1))));
+  }
+  return out;
 }
 
 // SNPs, indels and aligned bases in windows along the first genome.
@@ -80,13 +113,8 @@ Windows landscape(const Genome& genome, const Called& called) {
   out.size = WINDOW;
   int n = 0;
   for (const Contig& c : genome.contigs) { out.offsets.push_back(n); n += (c.length + WINDOW - 1) / WINDOW; }
-  out.snps.assign(std::size_t(n), 0); out.indels = out.aligned = out.snps;
-  for (std::size_t i = 0; i < genome.contigs.size(); i++) {
-    const Contig& c = genome.contigs[i];
-    const auto start = called.alignedA.begin() + c.start;
-    for (int p = 0; p < c.length; p += WINDOW)
-      out.aligned[std::size_t(out.offsets[i] + p / WINDOW)] = int(std::count(start + p, start + std::min(c.length, p + WINDOW), u8(1)));
-  }
+  out.aligned = onesInWindows(genome, called.alignedA);
+  out.snps.assign(std::size_t(n), 0); out.indels = out.snps;
   for (const Variant& v : called.variants) {
     const std::size_t i = std::size_t(genome.contigAt(v.a));
     const std::size_t w = std::size_t(out.offsets[i] + std::max(0, v.a - genome.contigs[i].start) / WINDOW);
@@ -107,8 +135,11 @@ void summarisePair(PairResult& r, const Comparison& c, std::size_t x, std::size_
   r.afB = double(r.aligned) / b.length;
   r.mode = !r.alignedIdentity || *r.alignedIdentity < L::minAni || std::max(r.afA, r.afB) < L::minAf ? "proteins"
     : *r.alignedIdentity < L::lettersAni ? "caution" : "letters";
-  // Nearly all 21-mers are shared, but nothing aligns: no 21-mer is unique, so one file holds the sequence more than once.
-  r.copies = !r.alignable() && std::max(r.words.containA, r.words.containB) >= S::sharedCopies;
+  // Nearly all 21-mers of one genome are in the other one, but there they have at least half a genome of extra copies.
+  // Or nothing aligns, because every repeat has too many copies. Then one file probably holds the sequence more than once.
+  const auto extra = [](const std::vector<Segment>& list) { return std::accumulate(list.begin(), list.end(), 0, [](int sum, const Segment& s) { return sum + (s.kind == "extra_copy" ? s.length : 0); }); };
+  r.copies = std::max(r.words.containA, r.words.containB) >= S::sharedCopies
+          && (!r.alignable() || 2 * std::max(extra(detail.segments[0]), extra(detail.segments[1])) >= std::min(a.length, b.length));
   r.sameLetters = c.genomeResults[x].sha256 == c.genomeResults[y].sha256;
   r.sameCircle = c.genomeResults[x].canonical == c.genomeResults[y].canonical;
   if (r.alignable()) {
@@ -133,6 +164,8 @@ void summarisePair(PairResult& r, const Comparison& c, std::size_t x, std::size_
   r.aai = proteins.aai;
   r.proteinPairs = int(proteins.pairs.size()); r.proteinsIdentical = proteins.identical;
   r.proteinsA = proteins.countA; r.proteinsB = proteins.countB; r.proteinShare = proteins.shareUsed;
+  for (const LoneProtein& p : proteins.alone[0]) r.aloneA[p.why]++;
+  for (const LoneProtein& p : proteins.alone[1]) r.aloneB[p.why]++;
 }
 
 void comparePair(Comparison& c, std::size_t index, const Prepared& ready, Warnings& warnings, Run& run) {
@@ -156,8 +189,8 @@ void comparePair(Comparison& c, std::size_t index, const Prepared& ready, Warnin
       detail.segments[1] = findSegments(b, called.alignedB, ready.unique[y], ready.tables[x], run);
       called.alignedB = Seq();
       detail.blocks = std::move(alignment.blocks);
-      pairSegments(detail.segments[0], detail.segments[1], detail.blocks, int(b.seq.size()) - 1);
-      variantEffects(called.variants, a, c.orfs[x], called.alignedA);
+      pairSegments(detail.segments[0], detail.segments[1], detail.blocks, a, b);
+      variantEffects(called.variants, a, b, detail.blocks, c.orfs[x], called.alignedA);
     } else if (part == 1) {
       run.step("Comparing predicted proteins" + label);
       proteins = compareProteins(c.orfs[x].list, c.orfs[y].list, run);
@@ -180,40 +213,145 @@ void comparePair(Comparison& c, std::size_t index, const Prepared& ready, Warnin
       warnings.push_back({"swapped_reads", "Reads of genome " + labelOf(own) + ": at most differences they show the bases of genome " + labelOf(other) + ". The read files may be swapped."});
   }
   if (r.copies)
-    warnings.push_back({"several_copies", "Genomes " + labelOf(x) + " and " + labelOf(y) + " share most of their 21-mers, but 3GZ cannot align them. One file probably contains the same sequence more than once. Check the file."});
+    warnings.push_back({"several_copies", "Genomes " + labelOf(x) + " and " + labelOf(y) + " share most of their 21-mers, but one file probably contains the same sequence more than once. Check the file."});
   detail.variants = std::move(called.variants);
   detail.alignedA = std::move(called.alignedA);
   detail.proteins = std::move(proteins.pairs);
+  for (const int side : {0, 1}) detail.alone[side] = std::move(proteins.alone[side]);
 }
 
-// Three genomes: at each base of A that is aligned in both other genomes, which genome is the odd one out?
-std::optional<Three> compareThree(const Comparison& c, Pool& pool) {
-  const PairResult &ab = c.pairs[0], &ac = c.pairs[1], &bc = c.pairs[2];
-  if (!ab.alignable() || !ac.alignable()) return std::nullopt;
-  const Seq& A = c.genomes[0].seq;
-  const auto partnerOf = [&](const PairDetail& d) {      // the base of the other genome at each aligned position of A
-    Seq out = A;
-    for (const Variant& v : d.variants) if (v.type == SNP) out[std::size_t(v.a)] = v.alt;
-    return out;
-  };
-  const Seq B = partnerOf(c.details[0]), C = partnerOf(c.details[1]), &maskB = c.details[0].alignedA, &maskC = c.details[1].alignedA;
-  Three out;
-  std::mutex guard;
-  eachPart(pool, A.size(), 1 << 16, [&](std::size_t from, std::size_t to) {
-    Three part;
-    for (std::size_t p = from; p < to; p++) {
-      if (maskB[p] != 1 || maskC[p] != 1) continue;      // 1 = two known bases side by side
-      part.core++;
-      const u8 a = A[p], b = B[p], other = C[p];
-      if (b == a && other == a) continue;
-      if (b == other) part.oddA++; else if (other == a) part.oddB++; else if (b == a) part.oddC++; else part.allDiffer++;
+// ---------------------------------------------------------------- three genomes
+
+// Bases of the first and of the second genome that stand side by side without an indel between them: a + i opposite b + i, where b is a position on
+// the second genome or, if strand = 1, on its reverse complement.
+struct Stretch { int a, b, length, strand; };
+
+// All stretches of a pair, sorted by a. If an indel can stand at several places with the same number of equal bases, the partners of the bases between
+// these places are not certain. So these bases are left out.
+std::vector<Stretch> stretchesOf(const Genome& first, const Genome& second, const std::vector<Block>& blocks) {
+  constexpr int WORSE = 3;                               // the search stops where the indel would cost this many equal bases
+  std::vector<Stretch> out;
+  for (const Block& block : blocks) {
+    const std::size_t begin = out.size();
+    int a = block.a, b = block.b;
+    for (const Op& op : block.ops) {
+      if (op.type == 'M') out.push_back({a, b, op.length, block.strand});
+      if (op.type != 'I') a += op.length;
+      if (op.type != 'D') b += op.length;
     }
-    const std::lock_guard lock(guard);
-    out.core += part.core; out.oddA += part.oddA; out.oddB += part.oddB; out.oddC += part.oddC; out.allDiffer += part.allDiffer;
+    const Seq &x = first.seq, &y = block.strand ? second.reverse : second.seq;
+    const auto same = [&](int i, int j) { return int(x[std::size_t(i)] == y[std::size_t(j)]); };
+    int skip = 0;                                        // bases to leave out at the start of a stretch
+    for (std::size_t i = begin; i < out.size(); i++) {
+      Stretch& s = out[i];
+      int before = 0, after = 0;                         // the indel behind s can stand this many bases further to the left, or to the right
+      if (i + 1 < out.size()) {
+        const Stretch& t = out[i + 1];
+        for (int n = 1, less = 0; n <= s.length && less < WORSE; n++) {
+          less += same(s.a + s.length - n, s.b + s.length - n) - same(t.a - n, t.b - n);
+          if (less <= 0) before = n;
+        }
+        for (int n = 0, less = 0; n < t.length && less < WORSE; n++) {
+          less += same(t.a + n, t.b + n) - same(s.a + s.length + n, s.b + s.length + n);
+          if (less <= 0) after = n + 1;
+        }
+      }
+      s.a += skip; s.b += skip; s.length -= skip + before;
+      skip = after;
+    }
+  }
+  std::erase_if(out, [](const Stretch& s) { return s.length <= 0; });
+  std::sort(out.begin(), out.end(), [](const Stretch& s, const Stretch& t) { return s.a < t.a; });   // a block can lie inside a long indel of another one
+  return out;
+}
+
+// Which genome is the odd one out? Three separate alignments can contradict each other in a repeat: base a stands opposite b and c, but b stands opposite
+// another base of C. Such positions give false private SNPs, and their number would depend on the order of the files. So we use only the core.
+std::optional<Three> compareThree(const Comparison& c, Pool& pool) {
+  for (const PairResult& pair : c.pairs) if (!pair.alignable()) return std::nullopt;
+  const Genome &A = c.genomes[0], &B = c.genomes[1], &C = c.genomes[2];
+  const int lastB = int(B.seq.size()) - 1, lastC = int(C.seq.size()) - 1;
+  std::vector<Stretch> pairs[3];
+  pool.each(3, [&](std::size_t i) { pairs[i] = stretchesOf(c.genomes[std::size_t(PAIRS[i][0])], c.genomes[std::size_t(PAIRS[i][1])], c.details[i].blocks); });
+
+  struct Agreed { int a, b, c, length, strandB, strandC; };   // b and c = positions on the strand that stands opposite A
+  std::vector<Agreed> agreed;                            // sorted by a, in parts that are small enough for one thread
+  for (auto x = pairs[0].begin(), y = pairs[1].begin(); x != pairs[0].end() && y != pairs[1].end();) {
+    const int from = std::max(x->a, y->a), to = std::min(x->a + x->length, y->a + y->length);
+    const std::size_t begin = agreed.size();
+    if (from < to) {
+      // The same bases on forward B, and all stretches of B and C there.
+      const int b = x->b + from - x->a, lowest = x->strand ? lastB - (b + to - from - 1) : b;
+      auto z = std::upper_bound(pairs[2].begin(), pairs[2].end(), lowest, [](int p, const Stretch& s) { return p < s.a + s.length; });
+      for (; z != pairs[2].end() && z->a < lowest + to - from; ++z) {
+        if (z->strand != (x->strand ^ y->strand)) continue;
+        const int low = std::max(lowest, z->a), high = std::min(lowest + to - from, z->a + z->length);   // on forward B
+        const int a = x->strand ? x->a + (lastB - (high - 1)) - x->b : x->a + low - x->b, partner = y->b + a - y->a;
+        const int viaB = z->b + (x->strand ? high - 1 : low) - z->a;                                      // the partner of the same base of B
+        if ((y->strand ? lastC - partner : partner) != (z->strand ? lastC - viaB : viaB)) continue;
+        for (int done = 0; done < high - low; done += 1 << 16)
+          agreed.push_back({a + done, x->b + a - x->a + done, partner + done, std::min(1 << 16, high - low - done), x->strand, y->strand});
+      }
+      if (x->strand) std::sort(agreed.begin() + std::ptrdiff_t(begin), agreed.end(), [](const Agreed& s, const Agreed& t) { return s.a < t.a; });
+    }
+    if (x->a + x->length < y->a + y->length) ++x; else ++y;
+  }
+
+  Three out;
+  Seq inCore(A.seq.size());
+  std::vector<std::array<std::vector<int>, 4>> sites(agreed.size());
+  pool.each(agreed.size(), [&](std::size_t i) {
+    const Agreed& part = agreed[i];
+    const u8* const b = (part.strandB ? B.reverse : B.seq).data() + part.b;
+    const u8* const other = (part.strandC ? C.reverse : C.seq).data() + part.c;
+    for (int k = 0; k < part.length; k++) {
+      const u8 x = A.seq[std::size_t(part.a + k)], y = b[k], z = other[k];
+      if (x > 3 || y > 3 || z > 3) continue;
+      inCore[std::size_t(part.a + k)] = 1;
+      if (x != y || x != z) sites[i][y == z ? 0 : x == z ? 1 : x == y ? 2 : 3].push_back(part.a + k);
+    }
   });
-  if (bc.ani) {                                          // Fitch and Margoliash 1967
-    const double dAB = 1 - *ab.ani / 100, dAC = 1 - *ac.ani / 100, dBC = 1 - *bc.ani / 100;
-    out.branch = {(dAB + dAC - dBC) / 2, (dAB + dBC - dAC) / 2, (dAC + dBC - dAB) / 2};
+  for (const auto& part : sites)
+    for (std::size_t kind = 0; kind < 4; kind++) out.sites[kind].insert(out.sites[kind].end(), part[kind].begin(), part[kind].end());
+  out.oddA = int(out.sites[0].size()); out.oddB = int(out.sites[1].size()); out.oddC = int(out.sites[2].size()); out.allDiffer = int(out.sites[3].size());
+  out.windows = onesInWindows(A, inCore);
+  out.core = std::accumulate(out.windows.begin(), out.windows.end(), 0);
+  const Seq &maskB = c.details[0].alignedA, &maskC = c.details[1].alignedA;
+  for (std::size_t p = 0; p < maskB.size(); p++) out.leftOut += maskB[p] == 1 && maskC[p] == 1 && !inCore[p];
+  if (out.core > 0) {
+    // Fitch and Margoliash 1967, for example branch A = (d(AB) + d(AC) - d(BC)) / 2. All three distances come from the core, so this is a count of
+    // private SNPs, and it cannot be negative. A position where all three differ counts half for each branch.
+    const auto branch = [&](int odd) { return (odd + out.allDiffer / 2.0) / out.core; };
+    out.branch = {branch(out.oddA), branch(out.oddB), branch(out.oddC)};
+  }
+  return out;
+}
+
+// Proteins that are partners are in one group, and so are the extra copies of a protein. How many groups are in which genomes?
+std::vector<std::pair<std::string, int>> groupProteins(const Comparison& c) {
+  std::vector<int> start = {0};
+  for (const Orfs& orfs : c.orfs) start.push_back(start.back() + int(orfs.list.size()));
+  std::vector<int> parent(std::size_t(start.back()));    // a tree for each group
+  std::iota(parent.begin(), parent.end(), 0);
+  const auto rootOf = [&](int p) {
+    while (parent[std::size_t(p)] != p) p = parent[std::size_t(p)] = parent[std::size_t(parent[std::size_t(p)])];
+    return p;
+  };
+  for (std::size_t i = 0; i < c.pairs.size(); i++) {
+    const int first = start[std::size_t(PAIRS[i][0])], second = start[std::size_t(PAIRS[i][1])];
+    const auto join = [&](int a, int b) { parent[std::size_t(rootOf(first + a))] = rootOf(second + b); };
+    for (const ProteinPair& p : c.details[i].proteins) join(p.a, p.b);
+    for (const LoneProtein& p : c.details[i].alone[0]) if (p.why == EXTRA_COPY) join(p.protein, p.hit);
+    for (const LoneProtein& p : c.details[i].alone[1]) if (p.why == EXTRA_COPY) join(p.hit, p.protein);
+  }
+  std::vector<unsigned> genomes(parent.size());          // for the root of each group: bit 0 = genome A, bit 1 = B, bit 2 = C
+  for (std::size_t g = 0; g < c.orfs.size(); g++)
+    for (int p = start[g]; p < start[g + 1]; p++) genomes[std::size_t(rootOf(p))] |= 1U << g;
+  std::vector<std::pair<std::string, int>> out;
+  for (const auto& [name, words] : c.sharing) {          // the same names in the same order
+    unsigned set = 0;
+    for (const char label : name) set |= 1U << (label - 'A');
+    out.emplace_back(name, int(std::count(genomes.begin(), genomes.end(), set)));
   }
   return out;
 }
@@ -231,7 +369,10 @@ void writeReads(Json& json, const ReadStats& r) {
     .field("words", r.words).field("wordsFound", r.wordsFound).field("minLength", r.minLength).field("maxLength", r.maxLength).field("capped", r.capped)
     .field("errorSum", r.errorSum).field("quality", r.quality).field("meanLength", r.meanLength).field("baseDepth", r.baseDepth).field("kmerDepth", r.kmerDepth)
     .field("histogram", r.histogram).field("missing", r.missing).field("distinct", r.distinct).field("seen", r.seen).field("qv", r.qv)
-    .field("meanError", r.meanError).field("foundShare", r.foundShare).field("threshold", r.threshold).close();
+    .field("meanError", r.meanError).field("foundShare", r.foundShare).field("threshold", r.threshold).field("contigDepth", r.contigDepth).field("depthTrack", r.depthTrack)
+    .field("unsupportedCount", r.unsupportedCount).field("unsupportedBases", r.unsupportedBases).key("unsupported").open('[');
+  for (const Unsupported& u : r.unsupported) json.open('{').field("contig", u.contig).field("start", u.start + 1).field("length", u.length).field("words", u.words).close();
+  json.close().close();
 }
 
 // names = false: only the numbers, for the digest.
@@ -248,7 +389,7 @@ void writeGenome(Json& json, const Genome& g, const GenomeResult& r, bool names)
     json.field("length", c.length).field("gc", c.known ? std::optional(100 * double(c.gc) / c.known) : std::nullopt).field("unknown", c.unknown).close();
   }
   json.close().field("sha256", r.sha256).field("canonical", r.canonical).field("distinctKmers", r.distinctKmers).field("totalKmers", r.totalKmers)
-    .field("repeated", r.repeated).field("orfs", r.orfs).field("gcWindow", r.gcWindow).field("gcTrack", r.gcTrack).key("reads");
+    .field("repeated", r.repeated).field("orfs", r.orfs).field("coding", r.coding).field("gcWindow", r.gcWindow).field("gcTrack", r.gcTrack).key("reads");
   if (r.reads) writeReads(json, *r.reads); else json.null();
   json.close();
 }
@@ -275,7 +416,7 @@ void writePair(Json& json, const PairResult& p, bool names) {
     json.key("notes").open('[');
     for (const Note& n : p.notes) {
       json.open('{').field("code", n.code).field("contigA", n.contigA).field("contigB", n.contigB);
-      if (n.firstBaseOfAInB) json.field("firstBaseOfAInB", *n.firstBaseOfAInB);
+      if (n.firstBaseOfAInB) json.field("firstAlignedBaseOfA", n.firstAlignedBaseOfA).field("firstBaseOfAInB", *n.firstBaseOfAInB);
       json.close();
     }
     json.close();
@@ -288,24 +429,32 @@ void writePair(Json& json, const PairResult& p, bool names) {
   json.close().field("snpClear", p.snpClear).field("variantCount", p.clear + p.flagged).field("windowSize", p.windows.size)
     .key("windows").open('{').field("offsets", p.windows.offsets).field("snps", p.windows.snps).field("indels", p.windows.indels).field("aligned", p.windows.aligned).close()
     .field("aai", p.aai).field("proteinPairs", p.proteinPairs).field("proteinsIdentical", p.proteinsIdentical).field("proteinsA", p.proteinsA).field("proteinsB", p.proteinsB)
-    .field("proteinShare", p.proteinShare).field("tetra", p.tetra).key("reads").open('{');
+    .field("proteinShare", p.proteinShare);
+  list("proteinsAloneA", p.aloneA);                      // in the order of LONE_NAME
+  list("proteinsAloneB", p.aloneB);
+  json.field("tetra", p.tetra).key("reads").open('{');
   for (const auto& [genome, j] : p.reads)
     json.key(std::string_view(&genome, 1)).open('{').field("supported", j.supported).field("contradicted", j.contradicted).field("mixed", j.mixed).field("unclear", j.unclear).close();
   json.close().close();
 }
 
-// The part that results.json and the digest have in common: genomes, sharing, pairs, three.
+// The part that results.json and the digest have in common: genomes, sharing, protein groups, pairs, three.
 void writeResults(Json& json, const Comparison& c, bool names) {
   json.key("genomes").open('[');
   for (std::size_t i = 0; i < c.genomes.size(); i++) writeGenome(json, c.genomes[i], c.genomeResults[i], names);
   json.close().key("sharing").open('{');
   for (const auto& [genomes, count] : c.sharing) json.field(genomes, count);
+  json.close().key("proteinGroups").open('{');
+  for (const auto& [genomes, count] : c.proteinGroups) json.field(genomes, count);
   json.close().key("pairs").open('{');
   for (const PairResult& p : c.pairs) { json.key(p.name); writePair(json, p, names); }
   json.close().key("three");
   if (!c.three) { json.null(); return; }
   const Three& t = *c.three;
-  json.open('{').field("core", t.core).field("oddA", t.oddA).field("oddB", t.oddB).field("oddC", t.oddC).field("allDiffer", t.allDiffer);
+  json.open('{').field("core", t.core).field("leftOut", t.leftOut).field("oddA", t.oddA).field("oddB", t.oddB).field("oddC", t.oddC).field("allDiffer", t.allDiffer)
+    .key("snps").open('{');                              // between two genomes, in the core
+  for (const auto& [x, y] : PAIRS) json.field(labelOf(std::size_t(x)) + labelOf(std::size_t(y)), t.differences(x, y));
+  json.close().field("windows", t.windows);
   if (t.branch) json.key("branch").open('{').field("A", (*t.branch)[0]).field("B", (*t.branch)[1]).field("C", (*t.branch)[2]).close();
   json.close();
 }
@@ -332,7 +481,7 @@ std::string listDigest(const std::vector<Item>& list, const Numbers& numbersOf, 
 }
 
 // SHA-256 of one compact JSON text with all numbers, in this order:
-//   {"version", "settings", "genomes", "sharing", "pairs", "three",      as in results.json, but without file names, titles, contig names and notes
+//   {"version", "settings", "genomes", "sharing", "proteinGroups", "pairs", "three",      as in results.json, but without file names, titles, contig names and notes
 //    "variants": {"AB": D, ...},   D = SHA-256 of the rows [type,a,b,length,alt,zone,last,effect]; alt = 4 for an indel
 //    "blocks":   {"AB": D, ...}}   D = SHA-256 of the rows [a,lengthA,forwardB,lengthB,strand]
 // Warnings and dates are left out too, so only the data, the version and the settings can change it.
@@ -364,12 +513,8 @@ int stepCount(const std::vector<Input>& inputs) {
 }
 
 Comparison compareGenomes(const std::vector<Input>& inputs, Run& run) {
-  const auto mustExist = [](const std::filesystem::path& file) {
-    std::error_code problem;
-    if (std::filesystem::is_directory(file, problem)) throw InputError(fileName(file) + ": this is a folder. Please choose a file.");
-    if (!std::filesystem::is_regular_file(file, problem)) throw InputError(fileName(file) + ": this file does not exist.");
-  };
-  for (const Input& input : inputs) { mustExist(input.fasta); for (const auto& file : input.reads) mustExist(file); }
+  const std::vector<std::vector<SourceFile>> files = filesOf(inputs);
+  for (const std::vector<SourceFile>& list : files) for (const SourceFile& file : list) if (file.memory.empty()) mustBeFile(file);
   if (inputs.size() < 2) throw InputError("Please give two or three assemblies. One genome alone cannot be compared.");
   if (inputs.size() > 3) throw InputError("You gave " + std::to_string(inputs.size()) + " genomes. 3GZ compares two or three assemblies, and no more.");
   run.steps = stepCount(inputs);
@@ -380,13 +525,13 @@ Comparison compareGenomes(const std::vector<Input>& inputs, Run& run) {
   std::vector<Warnings> warnings(n);                     // one list for each thread, joined in a fixed order
   run.pool.each(n, [&](std::size_t i) {
     run.step("Reading genome " + labelOf(i));
-    c.genomes[i] = readGenome(inputs[i].fasta, char('A' + i), warnings[i], run);
+    c.genomes[i] = readGenome(files[i][0], char('A' + i), warnings[i], run);
   });
   for (const Warnings& list : warnings) c.warnings.insert(c.warnings.end(), list.begin(), list.end());
 
   Prepared ready;
   prepareGenomes(c, ready, run);
-  useReads(inputs, c, ready, run);
+  useReads(files, c, ready, run);
 
   c.pairs.resize(pairs); c.details.resize(pairs);
   warnings.assign(pairs, {});
@@ -397,6 +542,7 @@ Comparison compareGenomes(const std::vector<Input>& inputs, Run& run) {
     c.sharing = kmerSharing(tables, run.pool);
   });
   for (const Warnings& list : warnings) c.warnings.insert(c.warnings.end(), list.begin(), list.end());
+  c.proteinGroups = groupProteins(c);
   ready = Prepared();                                    // the largest arrays: free them before the report is made
   for (Orfs& orfs : c.orfs) orfs.owner = std::vector<int>();
 
@@ -412,7 +558,7 @@ std::string resultsJson(const Comparison& c, const std::string& made) {
   writeResults(json, c, true);
   json.key("warnings").open('[');
   for (const Warning& w : c.warnings) json.open('{').field("code", w.code).field("text", w.text).close();
-  json.close().field("digest", c.digest);
+  json.close().field("digest", c.digest).key("conclusion").raw(conclusionJson(conclude(c)));   // texts: not part of the digest
   if (!made.empty()) json.field("made", made);
   json.close();
   return json.take();

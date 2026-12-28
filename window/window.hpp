@@ -8,9 +8,11 @@
 
 #include <array>
 #include <chrono>
+#include <exception>
 #include <filesystem>
 #include <functional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "look.hpp"
@@ -28,10 +30,12 @@ class Card : public Fl_Group {
   void mark(bool dropHere, bool problem);
   const char letter;
   Input files;
+  std::vector<std::string> names;                        // of the assembly and of each file with reads, as the user sees them
   Button choose, reads, remove;
  protected:
   void draw() override;
  private:
+  friend class WindowTest;
   void drawFile(int top, const std::string& name, const std::string& size, Fl_Font font, Fl_Color ink);
   bool drop = false, wrong = false;
 };
@@ -62,7 +66,16 @@ class Window : public Fl_Double_Window {
 
   enum Kind { ANY, ASSEMBLY, READS };
   void add(const std::vector<std::filesystem::path>& files, int card = -1, Kind kind = ANY);   // card -1 = the next free card
+  void addSoon(const std::filesystem::path& file);       // for macOS: it sends several files one by one, but they belong together
   void close();
+
+  // Runs one action of the window. If it fails, for example because the memory of the computer is full, the window stays
+  // open and says why. An exception must never leave a callback: Windows would end the program at once.
+  template <class Action>
+  void guarded(const Action& action) { try { action(); } catch (...) { failed(); } }
+
+ protected:
+  void draw() override;
 
  private:
   friend class WindowTest;                               // test.cpp uses the same buttons and callbacks as a user
@@ -71,9 +84,10 @@ class Window : public Fl_Double_Window {
   void arrange();                                        // the place and size of everything
   void refresh();                                        // after a change: buttons, hint, progress
   void say(const std::string& text, const std::string& details = "");
-  void tell(const std::string& text);
+  void tell(const std::string& text, const std::string& details = "");
   struct Advice { bool ready; std::string hint, problem; };
   Advice nextStep() const;
+  std::vector<Input> chosen() const;                     // the genomes in the cards
   int cardAt(int x, int y) const;
   void reveal(const Fl_Widget& first, const Fl_Widget& last);
 
@@ -81,6 +95,11 @@ class Window : public Fl_Double_Window {
   static void tick(void* window);                        // 10 times a second during a run
   void showNews();
   void finish();
+  void failed();                                         // call this inside a catch
+  static void tellFailure(void* window);                 // FLTK calls this before it waits for the next event
+  static void addWaiting(void* window);
+  std::pair<std::string, std::string> wordsFor(const Outcome& outcome) const;   // why there is no result: the message, and its technical details
+  std::string notSaved() const;                          // the message about a report without a file, or nothing
   void showSaved();
   bool mayLoseReport();                                  // false, with a message, if the report is not saved. The second time: true
   void openReport();
@@ -100,10 +119,10 @@ class Window : public Fl_Double_Window {
   Progress progress;
   Text seconds;
   Button stopButton;
-  Text answerTitle, answerSentence;                      // from here to againButton: only after a run
+  Text answerTitle;                                      // from here to againButton: only after a run
   std::array<GenomeLine, 3> genomeLines;
   Table table;
-  Text trio, meaning;
+  Text certainty, more, meaning;
   Panel warningPanel;
   Text warningTitle, warnings, savedText;
   Button openButton, saveAsButton, listsButton, againButton;
@@ -112,9 +131,12 @@ class Window : public Fl_Double_Window {
   Fl_Box bottom;                                         // free space below the last text
 
   Work work;
-  bool running = false, stopping = false, haveResult = false, warnedNotSaved = false;
+  bool running = false, stopping = false, haveResult = false, warnedNotSaved = false, warnedRunning = false;
   int dropCard = -1;                                     // the card under the files that the user drops
-  std::vector<Input> used;                               // the files of the run, for an error report
+  std::vector<std::filesystem::path> waiting;            // files from addSoon()
+  std::vector<Input> used;                               // the files of the last run; empty = the example
+  std::filesystem::path listsFolder;                     // where the lists of this result are; empty if they are not saved
+  std::exception_ptr failure;                            // an action of the window failed, and the user does not know it yet
   std::chrono::steady_clock::time_point begin, lastNews;
   Work::News latest;
   Outcome outcome;

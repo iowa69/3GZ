@@ -4,6 +4,8 @@
 // Step 2  each anchor grows left and right while the bases are equal: a maximal exact match.
 // Step 3  matches in the same order and close together are joined into chains (dynamic programming).
 // Step 4  the best chains are kept so that each base of A and of B is used at most once (one-to-one).
+// Step 5  a repeat has no unique 21-mer. So when all other blocks are ready, findCopies compares every copy that is
+//         still free in A with every free copy in B, and steps 3 and 4 choose the best pairs.
 #include <algorithm>
 #include <bit>
 #include <cstring>
@@ -99,6 +101,120 @@ void findAllMatches(const Genome& A, const KmerTable& tableA, const Genome& B, c
   run.pool.each(lists.size(), [&](std::size_t i) {
     const auto border = [&](std::size_t part) { return int(i64(sizeA) * i64(part) / i64(lists.size())); };
     findMatches(a, border(i), border(i + 1), b, B.reverse.data(), lists[i].strand, run);
+  });
+  for (int strand = 0; strand < 2; strand++) {
+    for (const Lists& list : lists) found[strand].insert(found[strand].end(), list.strand[strand].begin(), list.strand[strand].end());
+    sortMatches(found[strand]);
+  }
+}
+
+namespace {
+
+struct Word { u64 kmer; int start, strand; std::size_t part; };
+
+// All k-mers in the free parts of a genome that also occur in the other genome, sorted by k-mer and position.
+// Sets Free::isCopy of each part.
+std::vector<Word> freeWords(const Genome& genome, std::vector<Free>& parts, const KmerTable& other, const Run& run) {
+  constexpr int SIZE = 1 << 16, BATCH = 256;
+  struct Piece { int from, to; std::size_t part; int all; std::vector<Word> shared; };      // k-mers that start in [from, to)
+  std::vector<Piece> pieces;
+  for (std::size_t i = 0; i < parts.size(); i++)
+    for (int p = parts[i].from, end = parts[i].to - S::k + 1; p < end; p += SIZE) pieces.push_back({p, std::min(p + SIZE, end), i, 0, {}});
+  run.pool.each(pieces.size(), [&](std::size_t i) {
+    run.check();
+    Piece& piece = pieces[i];
+    Word words[BATCH];
+    u64 kmers[BATCH]{};
+    int slots[BATCH], n = 0;
+    const auto keepShared = [&] {
+      other.findAll(kmers, slots, n);
+      for (int j = 0; j < n; j++) if (slots[j] >= 0) piece.shared.push_back(words[j]);
+      piece.all += n;
+      n = 0;
+    };
+    forEachKmer(genome.seq.data(), piece.from, piece.to + S::k - 1, [&](int start, int strand, u64 kmer) {
+      words[n] = {kmer, start, strand, piece.part};
+      kmers[n++] = kmer;
+      if (n == BATCH) keepShared();
+    });
+    keepShared();
+  });
+  std::vector<Word> all;
+  std::vector<double> words(parts.size()), shared(parts.size());
+  for (Piece& piece : pieces) {
+    words[piece.part] += piece.all;
+    shared[piece.part] += double(piece.shared.size());
+    all.insert(all.end(), piece.shared.begin(), piece.shared.end());
+    piece.shared = {};
+  }
+  for (std::size_t i = 0; i < parts.size(); i++) parts[i].isCopy = shared[i] >= S::copyShare * words[i];
+  std::sort(all.begin(), all.end(), [](const Word& x, const Word& y) { return x.kmer != y.kmer ? x.kmer < y.kmer : x.start < y.start; });
+  return all;
+}
+
+}  // namespace
+
+std::vector<Free> freeParts(const Genome& genome, const Bits& used) {
+  std::vector<Free> parts;
+  for (const Contig& c : genome.contigs) {
+    const int end = c.start + c.length;
+    for (int from = used.nextFree(c.start, end); from < end;) {
+      const int to = used.nextMarked(from, end);
+      if (to - from >= S::minBlock) parts.push_back({from, to, false});
+      from = used.nextFree(to, end);
+    }
+  }
+  return parts;
+}
+
+// Every match is found once, by its first k-mer: the pair of bases before this k-mer is different, or it is not free.
+void findCopies(const Genome& A, const KmerTable& tableA, std::vector<Free>& partsA, const Genome& B, const KmerTable& tableB, std::vector<Free>& partsB,
+                std::vector<Match> (&found)[2], const Run& run) {
+  const std::vector<Word> wordsA = freeWords(A, partsA, tableB, run), wordsB = freeWords(B, partsB, tableA, run);
+  // Calls visit(first in A, end in A, first in B, end in B) for each k-mer that is free in both genomes.
+  const auto eachKmer = [&](std::size_t from, std::size_t to, const auto& visit) {
+    while (from > 0 && from < to && wordsA[from].kmer == wordsA[from - 1].kmer) from++;       // it belongs to the job before
+    const auto isLess = [](const Word& x, u64 kmer) { return x.kmer < kmer; };
+    std::size_t b = from < to ? std::size_t(std::lower_bound(wordsB.begin(), wordsB.end(), wordsA[from].kmer, isLess) - wordsB.begin()) : 0;
+    for (std::size_t a = from; a < to;) {
+      const u64 kmer = wordsA[a].kmer;
+      std::size_t endA = a;
+      while (endA < wordsA.size() && wordsA[endA].kmer == kmer) endA++;
+      while (b < wordsB.size() && wordsB[b].kmer < kmer) b++;
+      std::size_t endB = b;
+      while (endB < wordsB.size() && wordsB[endB].kmer == kmer) endB++;
+      if (endB > b) visit(a, endA, b, endB);
+      a = endA;
+      b = endB;
+    }
+  };
+  const auto tooMany = [](std::size_t inA, std::size_t inB) { return inA * inB > std::size_t(S::copyPairs); };
+  Bits skipped(A.seq.size());                            // where a k-mer starts that has too many copies
+  eachKmer(0, wordsA.size(), [&](std::size_t a, std::size_t endA, std::size_t b, std::size_t endB) {
+    if (tooMany(endA - a, endB - b)) for (; a < endA; a++) skipped.mark(wordsA[a].start, wordsA[a].start + 1);
+  });
+
+  const int sizeB = int(B.seq.size());
+  const u8* const seqA = A.seq.data();
+  struct Lists { std::vector<Match> strand[2]; };
+  std::vector<Lists> lists(std::size_t(run.pool.size()) * 4);
+  run.pool.each(lists.size(), [&](std::size_t i) {
+    eachKmer(wordsA.size() * i / lists.size(), wordsA.size() * (i + 1) / lists.size(), [&](std::size_t firstA, std::size_t endA, std::size_t firstB, std::size_t endB) {
+      if (tooMany(endA - firstA, endB - firstB)) return;
+      run.check();
+      for (std::size_t x = firstA; x < endA; x++)
+        for (std::size_t y = firstB; y < endB; y++) {
+          const int strand = wordsA[x].strand ^ wordsB[y].strand;
+          const u8* const seqB = (strand ? B.reverse : B.seq).data();
+          const Free partA = partsA[wordsA[x].part], forward = partsB[wordsB[y].part];
+          const Free partB = strand ? Free{sizeB - forward.to, sizeB - forward.from, false} : forward;
+          int a = wordsA[x].start, b = strand ? sizeB - wordsB[y].start - S::k : wordsB[y].start;
+          const int before = a > partA.from && b > partB.from && seqA[a - 1] < 4 && seqA[a - 1] == seqB[b - 1];
+          if (before && !skipped.has(a - 1)) continue;
+          if (before) { const int left = equalBack(seqA + a, seqB + b, std::min(a - partA.from, b - partB.from)); a -= left; b -= left; }
+          lists[i].strand[strand].push_back({a, b, equalForward(seqA + a, seqB + b, std::min(partA.to - a, partB.to - b))});
+        }
+    });
   });
   for (int strand = 0; strand < 2; strand++) {
     for (const Lists& list : lists) found[strand].insert(found[strand].end(), list.strand[strand].begin(), list.strand[strand].end());

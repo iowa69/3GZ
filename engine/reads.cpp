@@ -16,6 +16,7 @@
 #include <mutex>
 #include <system_error>
 #include <thread>
+#include <tuple>
 
 #include "engine.hpp"
 
@@ -181,7 +182,7 @@ class KmerCounter {
 
 // The same as readPlain, but another thread reads and unzips while this thread works on the data. A problem in
 // the file is reported after all data before it, exactly as with readPlain.
-void readAhead(const std::filesystem::path& file, const Run& run, const std::function<bool(const u8*, std::size_t)>& sink) {
+void readAhead(const SourceFile& file, const Run& run, const std::function<bool(const u8*, std::size_t)>& sink) {
   constexpr std::size_t WAITING = 8;                     // at most this many pieces wait in memory
   std::mutex guard;
   std::condition_variable changed;
@@ -205,17 +206,20 @@ void readAhead(const std::filesystem::path& file, const Run& run, const std::fun
   };
   std::thread reader;
   try { reader = std::thread(read); }
-  catch (const std::system_error&) { readPlain(file, sink); return; }   // the system gives no more threads
+  catch (const std::exception&) { readPlain(file, sink); return; }   // no more threads, or no memory for one more
   struct Finish {                                        // also after an error: the thread must end before we leave
-    std::function<void()> work;
-    ~Finish() { work(); }
-  };
-  {
-    const Finish finish{[&] {
+    std::mutex& guard;
+    std::condition_variable& changed;
+    bool& enough;
+    std::thread& reader;
+    ~Finish() {
       { const std::lock_guard lock(guard); enough = true; }
       changed.notify_all();
       reader.join();
-    }};
+    }
+  };
+  {
+    const Finish finish{guard, changed, enough, reader};   // needs no memory: nothing can fail while the thread has no owner
     for (;;) {
       std::vector<u8> piece;
       {
@@ -252,8 +256,8 @@ class FastqReader {
     for (int q = 0; q < 100; q++) errorOf[std::size_t(33 + q)] = power(10, -double(q) / 10);
   }
 
-  void readFile(const std::filesystem::path& file, i64 most, Warnings& warnings) {
-    name = fileName(file); maxBases = most;
+  void readFile(const SourceFile& file, i64 most, Warnings& warnings) {
+    name = file.name; maxBases = most;
     line = HEADER; first = lineStart = true; newline = carriageReturn = false;
     fileReads = fileBases = column = readLength = 0; lowest = 255; highest = 0;
     const auto sink = [&](const u8* data, std::size_t size) { return add(data, size); };
@@ -453,19 +457,92 @@ class FastqReader {
 
 }  // namespace
 
-ReadCounts countReads(const std::vector<std::filesystem::path>& files, const std::vector<const KmerTable*>& tables, int own,
+ReadCounts countReads(std::span<const SourceFile> files, const std::vector<const KmerTable*>& tables, int own,
                       int genomeLength, ReadStats& stats, Warnings& warnings, Run& run) {
   stats = ReadStats();
   stats.files = int(files.size());
   stats.minLength = INT_MAX;
   FastqReader reader(tables, own, stats, run);
-  for (const std::filesystem::path& file : files) reader.readFile(file, i64(S::readDepthCap) * genomeLength / i64(files.size()), warnings);
+  for (const SourceFile& file : files) reader.readFile(file, i64(S::readDepthCap) * genomeLength / i64(files.size()), warnings);
   if (stats.minLength == INT_MAX) stats.minLength = 0;
   return reader.result();
 }
 
+namespace {
+
+// Median of some counts, empty if there are none. It changes their order.
+std::optional<double> medianCount(std::vector<u16>::iterator from, std::vector<u16>::iterator to) {
+  if (from == to) return std::nullopt;
+  const auto middle = from + (to - from) / 2;
+  std::nth_element(from, middle, to);
+  return (to - from) % 2 ? double(*middle) : (double(*std::max_element(from, middle)) + *middle) / 2;
+}
+
+// Walks along each contig: its depth, the depth of its windows, and the stretches without support by reads.
+void walkContigs(const Genome& genome, const KmerTable& table, const std::vector<u16>& count, int window, ReadStats& stats, Pool& pool) {
+  constexpr u32 LATER = ~u32(0);                         // a later copy of a k-mer: the table knows only the place of the first one
+  std::vector<u32> at(genome.seq.size(), LATER);         // for the k-mer that starts here: 2 * its count, + 1 if the genome has it once
+  eachPart(pool, std::size_t(table.slots()), 1 << 16, [&](std::size_t from, std::size_t to) {
+    for (std::size_t s = from; s < to; s++)
+      if (const int copies = table.count(int(s))) at[std::size_t(table.first(int(s)))] = u32(count[s]) * 2 + (copies == 1);
+  });
+
+  std::vector<Unsupported> all;
+  for (std::size_t c = 0; c < genome.contigs.size(); c++) {
+    const Contig& contig = genome.contigs[c];
+    std::vector<u16> once;                               // counts of the k-mers that the genome has once
+    once.reserve(std::size_t(contig.length));
+    const std::size_t firstWindow = stats.depthTrack.size();
+    std::size_t windowBegin = 0;                         // where the counts of this window begin
+    int windowNow = 0;
+    stats.depthTrack.resize(firstWindow + std::size_t((contig.length - 1) / window + 1));
+    const auto endWindow = [&] {
+      stats.depthTrack[firstWindow + std::size_t(windowNow)] = medianCount(once.begin() + std::ptrdiff_t(windowBegin), once.end());
+      windowBegin = once.size();
+    };
+
+    // A run is a row of k-mers that no read has. A base has support if any k-mer over it is in the reads. So one wrong
+    // base makes a run of k k-mers, but a stretch of only one base. If a base is missing between two others, the run
+    // has k - 1 k-mers, and each base still has support: then length = 0, and start is the base behind the wrong place.
+    int first = -1, last = -1, previous = -2;            // the run, and the k-mer before this one
+    bool readsBefore = false;                            // the k-mer directly before the run is in the reads
+    const auto endRun = [&](bool readsBehind) {
+      if (first < 0) return;
+      const int from = readsBefore ? first + S::k - 1 : first, to = readsBehind ? last + 1 : last + S::k;
+      all.push_back({int(c), (from < to ? from : (from + to) / 2) - contig.start, std::max(0, to - from), last - first + 1});
+      first = -1;
+    };
+    forEachKmer(genome.seq.data(), contig.start, contig.start + contig.length, [&](int p, int, u64 kmer) {
+      const u32 known = at[std::size_t(p)];
+      const u32 reads = known == LATER ? count[std::size_t(table.find(kmer))] : known / 2;
+      if (known != LATER && known % 2) {
+        if (const int w = (p - contig.start) / window; w != windowNow) { endWindow(); windowNow = w; }
+        once.push_back(u16(reads));
+      }
+      const bool next = p == previous + 1;               // false: this is the first k-mer, or there are unknown letters in between
+      previous = p;
+      if (reads || !next) endRun(next);
+      if (reads) return;
+      if (first < 0) { first = p; readsBefore = next; }
+      last = p;
+    });
+    endRun(false);
+    endWindow();
+    stats.contigDepth.push_back(medianCount(once.begin(), once.end()));
+  }
+
+  stats.unsupportedCount = int(all.size());
+  for (const Unsupported& u : all) stats.unsupportedBases += u.length;
+  const auto longer = [](const Unsupported& x, const Unsupported& y) { return std::tuple(-x.length, -x.words, x.contig, x.start) < std::tuple(-y.length, -y.words, y.contig, y.start); };
+  const std::size_t listed = std::min<std::size_t>(all.size(), 200);
+  std::partial_sort(all.begin(), all.begin() + std::ptrdiff_t(listed), all.end(), longer);
+  stats.unsupported.assign(all.begin(), all.begin() + std::ptrdiff_t(listed));
+}
+
+}  // namespace
+
 // Depth, completeness and quality value of one assembly, from its own reads.
-void assessAssembly(const KmerTable& table, const std::vector<u16>& count, int genomeLength, ReadStats& stats) {
+void assessAssembly(const Genome& genome, const KmerTable& table, const std::vector<u16>& count, int window, ReadStats& stats, Pool& pool) {
   std::vector<int> slots(FULL + 1);                      // slots[c] = single-copy k-mers that occur c times in the reads
   int single = 0, missing = 0;
   for (int s = 0; s < table.slots(); s++) {
@@ -485,7 +562,7 @@ void assessAssembly(const KmerTable& table, const std::vector<u16>& count, int g
   for (std::size_t c = 0; c < slots.size(); c++) stats.histogram[std::min(c, stats.histogram.size() - 1)] += slots[c];
   const double lost = double(missing) / table.distinct, error = 1 - power(1 - lost, 1.0 / S::k);   // Rhie et al. 2020
   stats.meanLength = double(stats.bases) / double(stats.reads);
-  stats.baseDepth = double(stats.bases) / genomeLength;
+  stats.baseDepth = double(stats.bases) / genome.length;
   stats.kmerDepth = depth;
   stats.missing = missing; stats.distinct = table.distinct;
   stats.seen = 1 - lost;
@@ -493,6 +570,7 @@ void assessAssembly(const KmerTable& table, const std::vector<u16>& count, int g
   stats.meanError = stats.errorSum / double(stats.bases);
   stats.foundShare = stats.words ? double(stats.wordsFound) / double(stats.words) : 0;
   stats.threshold = std::max(S::minReadSupport, int(std::ceil(depth / 10)));
+  walkContigs(genome, table, count, window, stats, pool);
 }
 
 namespace {

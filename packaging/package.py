@@ -70,7 +70,23 @@ NEEDS = {
     "linux": "Linux from 2022 or newer (glibc 2.35), for example Ubuntu 22.04,\n  Debian 12 or Fedora 36, with a desktop (X11 or Wayland).",
 }
 
-COMMAND = {"windows": "3GZ.exe", "mac": "3GZ.app/Contents/MacOS/3GZ", "linux": "./3GZ"}
+# PowerShell needs the .\ before a program in the same folder. 3GZ.exe is a window program, so the terminal does not wait for
+# its end. GitHub tests these three commands on Windows (.github/workflows/test.yml).
+TERMINAL = {
+    "windows": """\
+- 3GZ also works in a terminal (PowerShell or Command Prompt), in this folder:
+  .\\3GZ.exe A.fna B.fna --html report.html
+  The prompt comes back at once. Wait until the short answer appears: then the
+  report is ready. For a script that must wait for the end:
+  PowerShell:      .\\3GZ.exe A.fna B.fna --html report.html | Out-Default
+  Command Prompt:  start /wait 3GZ.exe A.fna B.fna --html report.html""",
+    "mac": """\
+- 3GZ also works in a terminal:
+  3GZ.app/Contents/MacOS/3GZ A.fna B.fna --html report.html""",
+    "linux": """\
+- 3GZ also works in a terminal:
+  ./3GZ A.fna B.fna --html report.html""",
+}
 
 
 def read_me(system):
@@ -95,8 +111,7 @@ GOOD TO KNOW
 - 3GZ is one file. Nothing is installed, and no internet is needed.
   Your genomes stay on this computer.
 - The report is one HTML file. It opens without 3GZ. You can hand it in.
-- 3GZ also works in a terminal:
-  {COMMAND[system]} A.fna B.fna --html report.html
+{TERMINAL[system]}
 - To remove 3GZ, delete it.
 - Questions and new versions: https://github.com/iowa69/3GZ
 

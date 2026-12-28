@@ -56,6 +56,15 @@ struct Used {
   int sizeB;
 };
 
+// A part [from, to) of a contig that no block uses yet. Positions on forward B for genome B.
+// isCopy = the other genome has at least S::copyShare of its k-mers; findCopies sets it.
+struct Free { int from, to; bool isCopy; };
+std::vector<Free> freeParts(const Genome& genome, const Bits& used);                 // sorted; only parts of S::minBlock bases or more
+
+// Exact matches between the free parts. Here a k-mer may have several copies: each copy in A is compared with each copy in B.
+void findCopies(const Genome& A, const KmerTable& tableA, std::vector<Free>& partsA, const Genome& B, const KmerTable& tableB, std::vector<Free>& partsB,
+                std::vector<Match> (&found)[2], const Run& run);
+
 // Keeps chains from best to worst. A part that is already used by a better chain is cut away.
 std::vector<Chain> oneToOne(const std::vector<Chain>& chains, Used& used);
 

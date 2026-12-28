@@ -1,23 +1,28 @@
 #!/usr/bin/env python3
 """Compares 3GZ with its old version (JavaScript, cli.mjs), which was tested against MUMmer, minimap2 and others.
 
-Both versions get the same files. Every value in results.json must be the same, to the last digit, and the
-tables of variants, blocks and segments must be the same byte by byte. Also the messages and the exit code.
+Both versions get the same files. The new version corrects mistakes of the old one, so some numbers are different.
+This program lists every difference. Then it asks which version is right: for each base of the random genomes we know
+from which base of the ancestor it comes. So we can count the pairs of bases that are true, and those that are wrong.
 
     python3 tests/old_and_new.py                      all cases, about 3 minutes (needs Node.js)
     python3 tests/old_and_new.py --fast               without the whole genomes
     python3 tests/old_and_new.py --random 300         more random genomes
     python3 tests/old_and_new.py A.fna B.fna [C.fna] [--reads-a A.fastq.gz ...]      your own files
 
-Allowed differences: the digest (its text has another order now), "variantCount" (new), and counts of 0 in
-"sharing" and "byZone" (the old version left them out).
+It fails if a version accepts a file that the other one refuses, or if in all random genomes together the new version has
+fewer true pairs or more wrong pairs. Not compared: the digest, the settings, the printed text, and everything that the
+old version did not have.
 """
 import argparse
+import collections
+import csv
 import glob
 import io
 import json
 import os
 import random
+import re
 import subprocess
 import sys
 import tarfile
@@ -29,7 +34,8 @@ import plant
 ROOT = built.ROOT
 OLD_COMMIT = "3e5822a"                                     # the last commit of the old version. It is only in the history of Git
 TABLES = ("variants", "blocks", "segments")
-NEW_FIELDS = {"variantCount"}
+NEW_FIELDS = {"variantCount", "coding", "proteinsAloneA", "proteinsAloneB", "proteinGroups", "conclusion", "firstAlignedBaseOfA", "contigDepth",
+              "depthTrack", "unsupported", "unsupportedCount", "unsupportedBases", "leftOut", "snps", "windows"}
 ZERO_IS_NEW = {"sharing", "byZone"}
 
 
@@ -39,7 +45,7 @@ def differences(old, new, path=""):
         name = path.rsplit(".", 1)[-1]
         for key in list(old) + [k for k in new if k not in old]:
             here = f"{path}.{key}"
-            if here == ".digest" or key in NEW_FIELDS:
+            if here in (".digest", ".settings") or (key in NEW_FIELDS and key not in old):
                 continue
             if key not in new:
                 yield f"{here}: missing in the new version (old: {str(old[key])[:80]})"
@@ -59,13 +65,17 @@ def differences(old, new, path=""):
 
 def run(command, files, prefix):
     done = subprocess.run([*command, *files, "--json", prefix + ".json", "--tsv", prefix], capture_output=True)
-    words = [line for line in done.stdout.decode().splitlines() if not line.startswith("digest ")]
-    return {"exit code": done.returncode, "messages": done.stderr.decode().splitlines(), "printed": words}
+    return {"exit code": done.returncode, "messages": done.stderr.decode().splitlines()}
 
 
 def read(path):
     with open(path, "rb") as f:
         return f.read()
+
+
+def rows(prefix, table):
+    with open(f"{prefix}.{table}.tsv", encoding="utf-8", newline="") as f:
+        return list(csv.DictReader(f, delimiter="\t", quoting=csv.QUOTE_NONE))
 
 
 def old_version(folder):
@@ -77,44 +87,59 @@ def old_version(folder):
     return ["node", os.path.join(folder, "cli.mjs")]
 
 
-def compare(old_command, engine, files):
-    """All differences between the two versions for one set of files."""
+def compare(old_command, engine, files, origins=None, total=None):
+    """All differences between the two versions for one set of files. Adds the true and the wrong pairs of bases to `total`."""
     with tempfile.TemporaryDirectory() as folder:
         old, new = os.path.join(folder, "old"), os.path.join(folder, "new")
         said = run(old_command, files, old), run(engine, files, new)
         out = [f"{what}: old {said[0][what]}, new {said[1][what]}" for what in said[0] if said[0][what] != said[1][what]]
         if said[0]["exit code"] or said[1]["exit code"]:
             return out
+        if origins:
+            for version, prefix in (("old", old), ("new", new)):
+                for numbers in true_pairs(prefix, origins).values():
+                    total[version] = [x + y for x, y in zip(total[version], numbers)]
         out += differences(json.loads(read(old + ".json")), json.loads(read(new + ".json")))
         for table in TABLES:
-            x, y = read(f"{old}.{table}.tsv"), read(f"{new}.{table}.tsv")
-            if x != y:
-                a, b = x.split(b"\n"), y.split(b"\n")
-                line = next((i for i, (p, q) in enumerate(zip(a, b)) if p != q), min(len(a), len(b)))
-                show = [t[line][:200].decode(errors="replace") if line < len(t) else "(no line)" for t in (a, b)]
-                out.append(f"{table}.tsv, line {line + 1}: old {show[0]!r}, new {show[1]!r}")
+            a, b = rows(old, table), rows(new, table)
+            columns = list(a[0]) if a else []             # the new version has more columns
+            a, b = (["\t".join(row[c] for c in columns) for row in t] for t in (a, b))
+            if columns and a != b:
+                gone, more = collections.Counter(a), collections.Counter(b)
+                out.append(f"{table}.tsv: {len(a)} rows in the old version, {len(b)} in the new one, {sum((gone & more).values())} are the same")
         return out
 
 
 # ---------------------------------------------------------------- the cases
 
-def random_genomes(rng, folder, number):
-    """Two or three small genomes that come from one ancestor by many kinds of change."""
+def random_genomes(rng, folder, number, origins=None):
+    """Two or three small genomes that come from one ancestor by many kinds of change. Returns the files.
+    Each base is a pair: its letter, and a number for its origin. The reverse strand has the negative number. A changed
+    base (SNP) and a copy keep the number. If you give a list `origins`, it gets the numbers: genome, contig, base."""
+    made = 0
+
     def dna(n, letters="ACGT"):
         return "".join(rng.choice(letters) for _ in range(n))
 
-    def change(seq, rate):
-        out = []
-        for base in seq:                                  # SNPs, short indels, unknown letters
+    def new(text):
+        nonlocal made
+        made += len(text)
+        return [(letter, made - len(text) + i + 1) for i, letter in enumerate(text)]
+
+    def turned(seq):
+        return [(plant.revcomp(letter), -origin) for letter, origin in reversed(seq)]
+
+    def change(old, rate):
+        seq = []
+        for base in old:                                  # SNPs, short indels
             r = rng.random()
             if r < rate:
-                out.append(rng.choice("ACGT"))
+                seq.append((rng.choice("ACGT"), base[1]))
             elif r < rate * 1.1:
-                out.append(base + dna(1 + int(rng.expovariate(0.3))))
+                seq += [base, *new(dna(1 + int(rng.expovariate(0.3))))]
             elif r >= rate * 1.2:
-                out.append(base)
-        seq = "".join(out)
-        for _ in range(rng.randrange(6)):                 # large changes
+                seq.append(base)
+        for _ in range(rng.randrange(6)):                 # large changes, unknown letters
             i = rng.randrange(max(1, len(seq)))
             piece = seq[i:i + rng.choice((30, 80, 300, 1000, 3000))]
             rest, kind = seq[:i] + seq[i + len(piece):], rng.randrange(7)
@@ -122,23 +147,23 @@ def random_genomes(rng, folder, number):
             if kind == 0:
                 seq = rest
             elif kind == 1:
-                seq = seq[:i] + plant.revcomp(piece) + seq[i + len(piece):]
+                seq = seq[:i] + turned(piece) + seq[i + len(piece):]
             elif kind == 2:
                 seq = rest[:j] + piece + rest[j:]
             elif kind == 3:
                 seq = seq[:j] + piece + seq[j:]
             elif kind == 4:
-                seq = seq[:i] + dna(rng.choice((25, 60, 500, 2500))) + seq[i:]
+                seq = seq[:i] + new(dna(rng.choice((25, 60, 500, 2500)))) + seq[i:]
             elif kind == 5:
-                seq = seq[:i] + rng.choice("NNNRYacgt") * min(len(piece), 200) + seq[i + len(piece):]
+                seq = seq[:i] + new(rng.choice("NNNRYacgt") * min(len(piece), 200)) + seq[i + len(piece):]
             else:
-                seq = seq[:i] + dna(rng.choice((2, 3, 9))) * rng.choice((4, 30)) + seq[i:]
+                seq = seq[:i] + new(dna(rng.choice((2, 3, 9))) * rng.choice((4, 30))) + seq[i:]
         return seq
 
-    ancestor = dna(rng.choice((1500, 4000, 12000, 30000)), rng.choice(("ACGT", "ACGT", "AACGTT", "ACGGCT")))
+    ancestor = new(dna(rng.choice((1500, 4000, 12000, 30000)), rng.choice(("ACGT", "ACGT", "AACGTT", "ACGGCT"))))
     if rng.random() < 0.3:                                # a genome with long repeats
         piece = ancestor[:rng.choice((100, 700, 1400))]
-        ancestor += piece + dna(500) + piece
+        ancestor = ancestor + piece + new(dna(500)) + piece
     files = []
     for g in range(rng.choice((2, 2, 3))):
         seq = change(ancestor, rng.choice((0, 0.001, 0.01, 0.05, 0.12, 0.3)))
@@ -146,13 +171,48 @@ def random_genomes(rng, folder, number):
             cut = rng.randrange(max(1, len(seq)))
             seq = seq[cut:] + seq[:cut]
         if rng.random() < 0.3:
-            seq = plant.revcomp(seq)
+            seq = turned(seq)
         cuts = sorted(rng.randrange(len(seq) + 1) for _ in range(rng.choice((0, 0, 1, 3))))
         contigs = [seq[a:b] for a, b in zip([0] + cuts, cuts + [len(seq)])]
         rng.shuffle(contigs)
         files.append(os.path.join(folder, f"random{number}{'ABC'[g]}.fna"))
-        plant.write_fasta(files[-1], [(f"c{i % 3} part {i}", s) for i, s in enumerate(contigs)], width=rng.choice((60, 71, 10 ** 9)))
+        plant.write_fasta(files[-1], [(f"c{i % 3} part {i}", "".join(letter for letter, _ in s)) for i, s in enumerate(contigs)], width=rng.choice((60, 71, 10 ** 9)))
+        if origins is not None:                           # 0 = an unknown letter
+            origins.append([[origin if letter in "ACGT" else 0 for letter, origin in s] for s in contigs])
     return files
+
+
+def true_pairs(prefix, origins):
+    """Goes through all blocks of one result. Returns {pair: (true pairs of bases, wrong pairs, SNPs at a wrong pair)}."""
+    result, variants, out = json.loads(read(prefix + ".json")), collections.defaultdict(list), {}
+    place = {g["label"]: {c["name"]: i for i, c in enumerate(g["contigs"])} for g in result["genomes"]}
+    for v in rows(prefix, "variants"):
+        variants[v["pair"], v["a_contig"], v["b_contig"], v["strand"]].append((int(v["a_pos"]), v["type"], int(v["length"])))
+    for block in rows(prefix, "blocks"):
+        pair = block["pair"]
+        if result["pairs"][pair]["mode"] == "proteins":   # such a pair has no list of indels
+            continue
+        a, b = (origins["ABC".index(letter)][place[letter][block[side + "_contig"]]] for letter, side in zip(pair, "ab"))
+        first, last, start, end = (int(block[c]) for c in ("a_start", "a_end", "b_start", "b_end"))
+        b = b[start - 1:end] if block["strand"] == "+" else [-x for x in reversed(b[start - 1:end])]
+        i, j, true, wrong, wrong_snps, snps = first - 1, 0, 0, 0, 0, set()
+        mine = [v for v in variants[pair, block["a_contig"], block["b_contig"], block["strand"]] if first <= v[0] <= last]
+        too_long = len(b) - (last - first + 1) - sum(n if kind == "INS" else -n if kind == "DEL" else 0 for _, kind, n in mine)
+        if too_long:                                      # the old version can begin a block with an insertion
+            j = too_long
+        for at, kind, n in [*sorted(mine), (last, "END", 0)]:
+            if kind == "SNP":
+                snps.add(at - 1)
+                continue
+            while i < (at - 1 if kind == "DEL" else at):
+                if a[i] and b[j]:
+                    true += a[i] == b[j]
+                    wrong += a[i] != b[j]
+                    wrong_snps += a[i] != b[j] and i in snps
+                i, j = i + 1, j + 1
+            i, j = i + n * (kind == "DEL"), j + n * (kind == "INS")
+        out[pair] = tuple(x + y for x, y in zip(out.get(pair, (0, 0, 0)), (true, wrong, wrong_snps)))
+    return out
 
 
 def with_reads(rng, folder, files, number):
@@ -229,8 +289,9 @@ def all_cases(folder, count, fast):
     yield from strange_genomes(folder)
     rng = random.Random(2026)
     for i in range(count):
-        files = random_genomes(rng, folder, i)
-        yield f"random genomes {i + 1}", with_reads(rng, folder, files, i) if i % 4 == 3 else files
+        origins = []
+        files = random_genomes(rng, folder, i, origins)
+        yield f"random genomes {i + 1}", with_reads(rng, folder, files, i) if i % 4 == 3 else files, origins
     subtilis = sorted(glob.glob(os.path.join(ROOT, "examples", "*.fna.gz")))
     marine = sorted(glob.glob(os.path.join(ROOT, "tests", "genomes", "*.fna.gz")))
     planted = []
@@ -254,19 +315,30 @@ def main():
     parser.add_argument("--fast", action="store_true", help="without the whole genomes")
     parser.add_argument("--random", type=int, default=60, metavar="N", help="number of random cases (default: 60)")
     arg, files = parser.parse_known_args()
-    engine, failed, total = built.command(arg.engine), 0, 0
+    engine, same, count, refused, kinds = built.command(arg.engine), 0, 0, 0, collections.Counter()
+    total = {"old": [0, 0, 0], "new": [0, 0, 0]}
     with tempfile.TemporaryDirectory() as folder:
         old_command = old_version(os.path.join(folder, "old version"))
-        for name, words in [("your files", files)] if files else all_cases(folder, arg.random, arg.fast):
-            found = compare(old_command, engine, words)
-            total += 1
-            failed += bool(found)
-            print(f"{'FAIL' if found else 'PASS'}  {name}", flush=True)
+        for name, words, *origins in [("your files", files)] if files else all_cases(folder, arg.random, arg.fast):
+            found = compare(old_command, engine, words, *origins, total=total)
+            count += 1
+            same += not found
+            refused += any(line.startswith("exit code") for line in found)
+            kinds.update({re.sub(r"\[\d+\]|\.pairs\...|(?<=indelLengths).*", "", line.split(":")[0]) for line in found})
+            print(f"{'different' if found else 'the same '}  {name}", flush=True)
             for line in found[:20]:
                 print("        " + line)
             if len(found) > 20:
                 print(f"        ... and {len(found) - 20} more")
-    print(f"{total - failed} of {total} cases are the same in both versions")
+    print(f"\n{same} of {count} cases are the same in both versions. What is different, and in how many cases:")
+    print("    " + ", ".join(f"{kind.strip('.')} {n}" for kind, n in kinds.most_common()))
+    old, new = total["old"], total["new"]
+    if any(old):
+        print("Random genomes, all pairs of aligned bases (we know the origin of each base):")
+        for name, (true, wrong, wrong_snps) in total.items():
+            print(f"    {name} version: {true:,} true, {wrong:,} wrong ({100 * wrong / (true + wrong):.2f}%); {wrong_snps:,} SNPs at a wrong pair")
+    failed = refused or new[0] < old[0] or new[1] > old[1]
+    print("FAIL" if failed else "PASS")
     return 1 if failed else 0
 
 
