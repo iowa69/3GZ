@@ -42,7 +42,7 @@ function renderReport(root, results, detail) {
   })();
   // "More graphs and tables": drawn when the reader opens it for the first time
   function fill(box) {
-    if (box.dataset.done) return;
+    if (box.dataset.done || !box.dataset.more) return;
     box.dataset.done = '1';
     const inner = box.querySelector('div');
     for (const [ids, make] of R.later.get(box.dataset.more)) {

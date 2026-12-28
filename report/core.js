@@ -285,12 +285,23 @@ function createContext(results, detail) {
     proteins: 'You see: predicted proteins. You do not see: their function.', reads: 'You see: how often each 21-mer of an assembly occurs in the reads.',
     three: results.three ? `You see: ${num(results.three.core)} bases that are aligned in all three genomes.` : 'You see: the three pairs together.',
   };
+  // A text of the engine can speak about several pairs: "A and B: ... A and C, B and C: ...". Each part gets its own line, with badges.
+  function speech(words) {
+    const out = [];
+    for (const row of String(words ?? '').split('\n')) {
+      const marks = [...row.matchAll(/(^|[.?!] )([ABC](?: and [ABC])?(?:, [ABC](?: and [ABC])?)*): /g)].map(m => ({ from: m.index + m[1].length, to: m.index + m[0].length, who: m[2].split(', ').map(x => x.replace(' and ', '')) })).filter(m => m.who.every(x => [...x].every(l => labels.includes(l))));
+      if (!marks.length || marks[0].from > 0) out.push(['', row.slice(0, marks[0]?.from)]);
+      marks.forEach((m, i) => out.push([m.who, row.slice(m.to, marks[i + 1]?.from)]));
+    }
+    const some = out.some(q => q[0]);
+    return out.map(([to, t]) => (!some && out.length === 1 ? esc(t.trim()) : `<span class="say">${to ? `<span class="pairs-of">${to.map(x => (x.length === 2 ? pairBadges(x) : badge(x))).join(' ')}</span> ` : ''}<span>${esc(t.trim())}</span></span>`)).join(' ');
+  }
   const seenList = seen => `<ul class="seen">${seen.map(q => `<li>${who(q.who)} <span>${esc(q.text)}</span></li>`).join('')}</ul>`;
   // The step box: why we ask, what we see, what it means, what is still open. All words come from the engine.
   function stepBox(id) {
     const step = conclusion.chain.find(q => q.id === id);
     if (!step) return '';
-    const part = (name, cls, inner) => (inner ? `<div class="${cls}"><h3>${name}</h3>${inner}</div>` : ''), p = t => (t ? `<p>${esc(t)}</p>` : '');
+    const part = (name, cls, inner) => (inner ? `<div class="${cls}"><h3>${name}</h3>${inner}</div>` : ''), p = t => (t ? `<p>${speech(t)}</p>` : '');
     return `<div class="step">${part('Why we ask', 'because', p(step.because))}${part('What we see', 'see-now', seenList(step.seen))}${part('What it means', 'means', p(step.means))}${part('Still open', 'open', p(step.open))}</div>`;
   }
   // Each question of a level once, with the answers of all pairs. The same answer for all pairs is written one time.
@@ -374,5 +385,5 @@ function createContext(results, detail) {
     span, xOf, where, cell, strandSign, across, goTo, goMark, clickable, lens, placeTicks, binPlace, effectWords, TYPE_WORDS, zoneWords, amino, cite, farWords, farNote,
     events, elsewhere, mobile, pieces, KINDS, kindFill, density, track, rateTip, highest, poissonRows,
     toggle, explain, table, saveTable, full, figure, noGraph, tableBlock, panel, none, together, forPairs, pairTables, wideTable,
-    LEVEL, TITLE, seenList, stepBox, answers, later, more, method, download, downloads, section, small, smallBars, smallColumns, smallShares, noTrio, oddOne, facts };
+    LEVEL, TITLE, speech, seenList, stepBox, answers, later, more, method, download, downloads, section, small, smallBars, smallColumns, smallShares, noTrio, oddOne, facts };
 }

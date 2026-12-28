@@ -6,7 +6,7 @@ const pageParts = R => [['answer', 'The answer', 13], ['all-results', 'All resul
   ...(R.G.some(g => g.reads) ? [['reads', 'Reads', 7]] : []), ...(R.three ? [['three', 'Three genomes', 7]] : []), ['why', 'Why do they differ?', 7], ['about', 'Limits and sources', 7]];
 
 PARTS.answer = R => {
-  const { results, G, labels, three, pairNames, genome, P, isOpen, conclusion, badge, shortName, explain } = R;
+  const { results, G, labels, three, pairNames, genome, P, isOpen, conclusion, speech, badge, shortName, explain } = R;
   // Each genome is a dot. Genomes of one group stand close to each other, in a frame.
   function picture() {
     const groups = conclusion.groups.length ? conclusion.groups : labels.map(l => [l]), pair = groups.find(g => g.length === 2), lone = pair && three ? labels.find(l => !pair.includes(l)) : null, all = groups.some(g => g.length === G.length);
@@ -31,7 +31,7 @@ PARTS.answer = R => {
     return `<section id="answer" class="answer"><div class="topline"><p class="made">${PROGRAM} ${esc(results.version)}.${results.made ? ` Report made on ${esc(longDate(results.made))}.` : ''} Result checksum ${results.digest.slice(0, 12)}</p><div class="tools"><button data-all>Open all explanations</button><button data-every>Open all graphs and tables</button></div></div>
       <ul class="names">${G.map(g => `<li>${badge(g.label)} <span class="name">${esc(shortName(g.label))}</span> <span class="file">${esc(cutText(g.file, 60))}</span></li>`).join('')}</ul>
       ${results.warnings.length ? `<div class="note"><h2>Check your files first</h2><ul>${results.warnings.map(w => `<li>${esc(cutText(w.text, 400))}</li>`).join('')}</ul></div>` : ''}
-      <div class="verdict"><div class="verdict-words"><h1>${esc(conclusion.headline || 'The conclusion is missing in this report')}</h1><ul class="facts">${conclusion.sentences.map(t => `<li>${esc(t)}</li>`).join('')}</ul>${conclusion.headline ? `<p class="sure ${esc(conclusion.certainty)}"><b>How sure is this? ${sure[0]}.</b> ${esc(conclusion.certaintyWhy)}</p>` : ''}</div>
+      <div class="verdict"><h1>${esc(conclusion.headline || 'The conclusion is missing in this report')}</h1><div class="verdict-words"><ul class="facts">${conclusion.sentences.map(t => `<li>${esc(t)}</li>`).join('')}</ul>${conclusion.headline ? `<p class="sure ${esc(conclusion.certainty)}"><b>How sure is this? ${sure[0]}.</b> ${speech(conclusion.certaintyWhy)}</p>` : ''}</div>
       <figure id="fig-answer">${picture()}<div class="under">${button}</div></figure></div>${words}</section>`;
   } };
 };
@@ -92,10 +92,10 @@ PARTS['all-results'] = R => {
 };
 
 PARTS.chain = R => {
-  const { conclusion, who, three, LEVEL, TITLE } = R;
+  const { conclusion, who, three, speech } = R, steps = conclusion.chain.filter(q => q.id !== 'answer'), last = conclusion.chain.find(q => q.id === 'answer');
   return { draw: () => `<section id="chain"><header><h2>Step by step: how we come to this answer</h2><p class="resolution">Each step answers one question. What stays open is the reason for the next step.</p></header>
-    <ol class="chain">${conclusion.chain.map((q, i) => `<li><span class="number">${i + 1}</span><div><h3><a href="#${esc(q.id)}">${esc(q.question)}</a></h3><p class="see-short">${q.seen.map(x => `<span>${who(x.who)} ${esc(x.text)}</span>`).join(' ')}</p></div><p class="so"><b>So:</b> ${esc(q.means)}</p></li>`).join('')}
-    <li class="last"><span class="number">=</span><div><h3>The answer</h3></div><p class="so">${esc(conclusion.headline)}</p></li></ol>
+    <ol class="chain">${steps.map((q, i) => `<li><span class="number">${i + 1}</span><div><h3><a href="#${esc(q.id)}">${esc(q.question)}</a></h3><p class="see-short">${q.seen.map(x => `<span class="say"><span class="pairs-of">${who(x.who)}</span> <span>${esc(x.text)}</span></span>`).join(' ')}</p></div><div class="so"><p><b>So:</b> ${speech(q.means)}</p>${q.open ? `<p class="still"><b>Still open:</b> ${speech(q.open)}</p>` : ''}</div></li>`).join('')}
+    <li class="last"><span class="number">=</span><div><h3>The answer</h3><p class="see-short">${last ? speech(last.because) : ''}</p></div><div class="so"><p>${esc(conclusion.headline)}</p>${last?.open ? `<p class="still"><b>Still open:</b> ${speech(last.open)} <a href="#why">Why do they differ?</a></p>` : ''}</div></li></ol>
     <details class="method"><summary>How we choose the words for each pair</summary><div><p>The words follow fixed rules. 3GZ uses the first rule that fits.</p><ul>
       <li><b>Identical:</b> every base is the same. A different start point, strand or contig order is allowed, and we say so.</li>
       <li><b>Shared sequence, but in several copies:</b> the genomes do not align, but one contains ${100 * S.sharedCopies}% or more of the 21-mers of the other (our choice).</li>
