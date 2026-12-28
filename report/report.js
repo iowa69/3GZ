@@ -8,9 +8,9 @@ function renderReport(root, results, detail) {
   const calm = () => (matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth');
   const problem = error => `<div class="locked"><b>3GZ could not draw this part.</b> This is an error in 3GZ, not in your files. Please tell us this message: ${esc(error.message)}</div>`;
 
-  root.innerHTML = `<nav class="rail" aria-label="Parts of the report"><p class="brand"><b>3GZ</b>Trio Genome Zoom</p><ol>${PAGE.map(([id, name, r]) => `<li><a href="#${id}"><span class="dot" style="--w:${r}px;width:${r}px;height:${r}px"></span>${name}</a></li>`).join('')}</ol>
+  root.innerHTML = `<nav class="rail" aria-label="Parts of the report"><p class="brand"><b>3GZ</b>Trio Genome Zoom<span class="sign">${AUTHOR.replace(', ', '<br>')}</span></p><ol>${PAGE.map(([id, name, r]) => `<li><a href="#${id}"><span class="dot" style="--w:${r}px;width:${r}px;height:${r}px"></span>${name}</a></li>`).join('')}</ol>
       <p class="legend"><span class="key"><i style="background:${COLOR.same}"></i>same</span><span class="key"><i style="background:${COLOR.diff}"></i>different</span></p></nav>
-    <div class="page">${PAGE.map(([id]) => `<section id="${id}" data-wait></section>`).join('')}</div><div class="tip" role="status" hidden></div>`;
+    <div class="page">${PAGE.map(([id]) => `<section id="${id}" data-wait></section>`).join('')}<footer class="sign">3GZ - Trio Genome Zoom. ${AUTHOR}</footer></div><div class="tip" role="status" hidden></div>`;
   const links = new Map([...root.querySelectorAll('.rail a')].map(a => [a.getAttribute('href').slice(1), a]));
   const spy = typeof IntersectionObserver === 'undefined' ? null : new IntersectionObserver(entries => { for (const e of entries) if (e.isIntersecting) { links.forEach(a => a.removeAttribute('aria-current')); links.get(e.target.id)?.setAttribute('aria-current', 'true'); } }, { rootMargin: '-20% 0px -70% 0px' });
 

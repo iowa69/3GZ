@@ -42,6 +42,8 @@ Use:  3GZ A.fna B.fna [C.fna] [options]
   --window [FILES]        open the window, with these files. Without any option or file, 3GZ also opens the window
   --help, --version       show this text, or the version
 
+Author: Giovanni Lorenzin, IOWA-BioTech
+
 Example:  3GZ first.fna second.fna.gz --html report.html --tsv result
 )"
 #ifdef _WIN32

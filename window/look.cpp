@@ -334,9 +334,13 @@ void Header::draw() {
   fl_draw("Trio Genome Zoom", next, base);
   const int after = next + widthOf("Trio Genome Zoom");
   fl_font(PLAIN, 15);
-  const std::string right = std::string("Version ") + VERSION + ". Works offline.";
-  const int place = w() - middle - widthOf(right);
-  if (place > after + 20) fl_draw(right.c_str(), place, base);   // a very small window has no room for it
+  const std::string version = std::string(". Version ") + VERSION;
+  for (const std::string& right : {AUTHOR + version + ". Works offline.", AUTHOR + version, std::string(AUTHOR)}) {   // the longest text that has room
+    const int place = w() - middle - widthOf(right);
+    if (place <= after + 20) continue;
+    fl_draw(right.c_str(), place, base);
+    break;
+  }
 }
 
 static std::string zoomPicture() {

@@ -9,6 +9,7 @@
 namespace gz {
 
 inline constexpr const char* PROGRAM = "3GZ";
+inline constexpr const char* AUTHOR = "Giovanni Lorenzin, IOWA-BioTech";
 inline constexpr const char* FULL_NAME = "3GZ - Trio Genome Zoom";
 inline constexpr const char* VERSION = "1.0.0";
 

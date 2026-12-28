@@ -3,6 +3,7 @@
 
 const readData = id => JSON.parse(document.getElementById(id).textContent);
 const { program: PROGRAM, fullName: FULL_NAME, version: VERSION, settings: settingList, limits: limitList, sources: sourceList } = readData('data-settings');
+const AUTHOR = 'Giovanni Lorenzin, IOWA-BioTech';
 const byName = (list, shape) => Object.fromEntries(list.map(entry => [entry.name, shape(entry)]));
 const SETTINGS = byName(settingList, e => e);              // { k: { value, origin, why, source }, ... }
 const S = byName(settingList, e => e.value);               // { k: 21, ... }
