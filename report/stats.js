@@ -230,5 +230,13 @@ function privateSites(dAB, dAC, maskAB, maskAC) {
   return out;
 }
 
+// How many of n things would be of one kind, if each one is of this kind with the probability p? The middle 95% of the binomial counts.
+function chanceRange(n, p) {
+  if (n > 500) { const half = 1.96 * Math.sqrt(n * p * (1 - p)); return [Math.max(0, Math.round(n * p - half)), Math.min(n, Math.round(n * p + half))]; }
+  let term = exp(n * ln(1 - p)), sum = 0, low = -1;
+  for (let k = 0; k <= n; k++) { sum += term; if (low < 0 && sum >= 0.025) low = k; if (sum >= 0.975) return [low, k]; term *= (n - k) / (k + 1) * p / (1 - p); }
+  return [Math.max(0, low), n];
+}
+
 const IS_SIZE = [700, 2500];                               // usual size of an insertion sequence (Mahillon & Chandler 1998)
 const cutText = (t, n) => (t.length > n ? t.slice(0, n - 1) + '…' : t);   // names come from the files and can be very long

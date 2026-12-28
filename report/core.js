@@ -59,16 +59,18 @@ function createContext(results, detail) {
   const gcOf = (l, from, length) => { const s = seqOf(l).seq; let gc = 0, n = 0; for (let p = from; p < from + length; p++) if (s[p] < 4) { n++; if (s[p] === 1 || s[p] === 2) gc++; } return n ? 100 * gc / n : null; };
   // SNPs and indels of each predicted gene of the first genome, the codon positions, and the reading frame.
   const changes = (k) => once('changes ' + k, () => {
-    const orfs = orfsOf(k[0]), per = new Map(), codon = [0, 0, 0], frame = { inside: [0, 0], outside: [0, 0] }, broken = [], brokenIn = new Set();
+    const orfs = orfsOf(k[0]), per = new Map(), codon = [0, 0, 0], frame = { inside: [0, 0], outside: [0, 0] }, broken = [], brokenIn = new Set(), stops = new Set(), ofSnps = new Array(EFFECT.length).fill(0), ofIndels = new Array(EFFECT.length).fill(0);
     for (const v of detail.pairs[k].variants) {
       if (v.type !== SNP && v.effect !== 8 && (v.orf >= 0 || v.effect === 0)) frame[v.orf >= 0 ? 'inside' : 'outside'][v.length % 3 ? 1 : 0]++;
+      (v.type === SNP ? ofSnps : ofIndels)[v.effect]++;
       if (v.orf < 0) continue;
+      if (v.effect === 3) stops.add(`${v.orf}:${v.codon}`);   // two SNPs of one codon make one stop codon
       if (!per.has(v.orf)) per.set(v.orf, { i: v.orf, snps: 0, missense: 0, silent: 0, indels: 0 });
       const g = per.get(v.orf), o = orfs[v.orf];
       if (v.type === SNP) { g.snps++; codon[(o.strand ? o.end - 1 - v.a : v.a - o.start) % 3]++; if (v.effect === 2) g.missense++; if (v.effect === 1) g.silent++; } else g.indels++;
       if (v.effect === 3 || v.effect === 4 || v.effect === 6 || v.effect === 8) { broken.push(v); if (v.effect !== 4) brokenIn.add(v.orf); }
     }
-    return { per, codon, frame, broken, brokenGenes: brokenIn.size };
+    return { per, codon, frame, broken, brokenGenes: brokenIn.size, stops: stops.size, ofSnps, ofIndels };
   });
   const changedGenes = (k) => once('changed ' + k, () => [...changes(k).per.values()].map(g => { const o = orfsOf(k[0])[g.i], length = o.end - o.start; return { ...g, start: o.start, strand: o.strand, length, rate: 1000 * (g.snps + g.indels) / length }; }).sort((x, y) => y.rate - x.rate || x.i - y.i));
   // SNPs for 1,000 aligned bases, inside and outside of predicted genes of the first genome
@@ -87,6 +89,19 @@ function createContext(results, detail) {
     const used = new Set(detail.pairs[k].proteins.map(q => (side ? q.b : q.a))), mask = side ? masks(k).b : masks(k).a, list = [];
     orfsOf(k[side]).forEach((o, i) => { if (used.has(i)) return; let n = 0; for (let p = o.start; p < o.end; p++) if (mask[p]) n++; list.push({ i, ...o, aa: (o.end - o.start) / 3 - 1, aligned: n / (o.end - o.start) }); });
     return { list: list.sort((x, y) => y.aa - x.aa || x.i - y.i), lost: list.filter(o => o.aligned < 0.5).length };
+  });
+  // Protein pairs with 100% identity: "whole" = both proteins are the same from the first to the last amino acid.
+  // The others are the same in the aligned part only: one protein is longer, or an end is different.
+  const sameProteins = k => once('same proteins ' + k, () => {
+    const A = seqOf(k[0]).seq, B = seqOf(k[1]).seq, out = { whole: 0, part: 0 }, read = (s, o) => { const n = o.end - o.start, c = i => s[o.strand ? o.end - 1 - i : o.start + i], q = o.strand ? 3 : 0; return { n, at: i => { const x = c(i), y = c(i + 1), z = c(i + 2); return x > 3 || y > 3 || z > 3 ? 'X' : CODE[(x ^ q) << 4 | (y ^ q) << 2 | z ^ q]; } }; };
+    for (const q of D(k).proteins) {
+      if (q.identity !== 100) continue;
+      const x = read(A, orfsOf(k[0])[q.a]), y = read(B, orfsOf(k[1])[q.b]);
+      let same = x.n === y.n;
+      for (let i = 3; same && i < x.n - 3; i += 3) { const u = x.at(i); same = u !== 'X' && u === y.at(i); }     // the first amino acid is always Met
+      out[same ? 'whole' : 'part']++;
+    }
+    return out;
   });
   // The six classes of SNPs, with the number of aligned base pairs of this type in the first genome
   const classes = (k) => once('classes ' + k, () => {
@@ -132,6 +147,13 @@ function createContext(results, detail) {
   // A place that the reader can open in level 4. In a pair that is too different to align, there is no such place.
   const goTo = (k, p) => (isOpen(k) && p !== null && p !== undefined ? `${k}:${p}` : undefined);
   const goMark = (k, p) => { const go = goTo(k, p); return go ? ` data-go="${go}"` : ''; };
+  // The same for the place p of any genome l. If l is the second genome of its pairs, or p has no partner, it is the next aligned base in the first genome.
+  // after = the first base behind the piece that begins at p.
+  function goFrom(l, p, after = p) {
+    for (const k of openPairs) if (k[0] === l) return goTo(k, p);
+    for (const k of openPairs) if (k[1] === l) for (const q of [p, p - 1, after]) { const to = q > 0 && q < seqOf(l).seq.length ? across(k, l, q) : null; if (to && to.p !== null) return goTo(k, to.p); }
+    return undefined;
+  }
   // A graph with the positions of genome k[0] from x0 to x0 + width: a click opens this place in level 4, and a yellow mark shows the open place.
   const clickable = (k, x0, width) => (isOpen(k) ? `data-click="${k}" data-x0="${x0}" data-per="${span(k[0]) / width}"` : '');
   const lens = (k, x0, width, y, height) => (isOpen(k) ? `<rect class="lens" data-lens="${k[0]}" data-x0="${x0}" data-per="${span(k[0]) / width}" x="-20" y="${y}" width="3" height="${height}" visibility="hidden"/>` : '');
@@ -365,6 +387,18 @@ function createContext(results, detail) {
     ${settings.length ? `<h4>Settings</h4><ul>${settings.map(setting).join('')}</ul>` : ''}
     ${linux.length ? `<h4>Do it yourself in Linux</h4><pre>${linux.map(esc).join('\n')}</pre>` : ''}
     ${differs.length ? `<h4>Your number may differ, because</h4><ul>${differs.map(d => `<li>${d}</li>`).join('')}</ul>` : ''}</div></details>`;
+  // Buttons for sequences: fastaButton('pieces', 'Save ...', () => [[name, letters], ...]). listenFasta(section) makes them work.
+  const fastaFiles = new Map();
+  const fastaButton = (name, words, records) => { fastaFiles.set(name, records); return `<button class="fasta" data-fasta="${name}">${words}</button>`; };
+  const listenFasta = section => section.addEventListener('click', event => {
+    const button = event.target.closest('[data-fasta]');
+    if (!button) return;
+    event.stopPropagation();                               // the row of this button must not open its place
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(new Blob([fastaText(fastaFiles.get(button.dataset.fasta)())], { type: 'text/plain' }));
+    link.download = `${PROGRAM}_${button.dataset.fasta}.fasta`; document.body.append(link); link.click(); link.remove();
+    setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+  });
   const download = (kind, words, k) => `<button class="save" data-download="${kind}" data-k="${k}">${words}</button>`;
   // One button for each pair: "Save all SNPs and indels (TSV):  A B   A C   B C"
   const downloads = (kind, words, ok = () => true) => { const list = pairNames.filter(ok); return list.length ? `<p class="downloads">${list.map(k => download(kind, `${words}${three ? ` of ${k[0]} and ${k[1]}` : ''} (TSV)`, k)).join('')}</p>` : ''; };
@@ -409,12 +443,12 @@ function createContext(results, detail) {
     { q: 'What can I use for this pair?', a: P(k).copies ? 'Remove the second copy of the sequence from the file, and start 3GZ again.' : `The proteins. ${P(k).aai === null ? 'But we found no matching proteins.' : `Their mean identity (AAI) is ${strong(identityText(P(k).aai))}, from ${many(P(k).proteinPairs, 'pair')}.`} The words of 21 bases (level 2) and the composition (level 1) work for every pair, too.`, more: '', at: 'fig-proteins', see: 'Level 7: proteins' },
     { q: 'Which genomes can I compare base by base?', a: `Genomes of the same species, or of close species. Their ANI is usually above ${LIMITS.lettersAni.value}%.`, more: `Between ${LIMITS.minAni.value}% and ${LIMITS.lettersAni.value}% 3GZ gives a list, with a warning.`, at: 'about', see: 'Limits and sources' }];
   const facts = k => ({ G, three, results, pairNames, p: P(k), a: P(k).first, b: P(k).second, detail: D(k), genome, place: cell, skew, genes, silent: () => silent(k), families, genesIn, oddOne, snpRate, rateText, mobile: l => mobile(l, k), gcText, spread: () => spread(k), gaps: () => gaps(k), blocks: () => blocks(k), topWindows: () => topWindows(k),
-    longestGap: () => longestGap(k), pieces: () => pieces(k), changes: () => changes(k), classes: () => classes(k), changedGenes: () => changedGenes(k), inside: () => inside(k), alone: side => alone(side, k), closed: () => closed(k) });
+    longestGap: () => longestGap(k), pieces: () => pieces(k), changes: () => changes(k), sameProteins: () => sameProteins(k), classes: () => classes(k), changedGenes: () => changedGenes(k), inside: () => inside(k), alone: side => alone(side, k), closed: () => closed(k) });
 
   return { results, detail, G, labels, pairNames, three, genome, seqOf, orfsOf, P, D, isOpen, openPairs, conclusion, badge, pairBadges, who, shortName,
-    once, skew, genes, contigs, tetra, silent, spread, gaps, blocks, indelsOf, masks, trio, families, genesIn, geneNames, gcOf, changes, changedGenes, inside, alone, classes, windowPlace, topWindows, longestGap, snpRate, rateText, gcText,
-    span, xOf, where, cell, strandSign, across, goTo, goMark, clickable, lens, placeTicks, binPlace, effectWords, TYPE_WORDS, zoneWords, amino, cite, farWords, farNote,
+    once, skew, genes, contigs, tetra, silent, spread, gaps, blocks, indelsOf, masks, trio, families, genesIn, geneNames, gcOf, changes, changedGenes, inside, alone, sameProteins, classes, windowPlace, topWindows, longestGap, snpRate, rateText, gcText,
+    span, xOf, where, cell, strandSign, across, goTo, goFrom, goMark, clickable, lens, placeTicks, binPlace, effectWords, TYPE_WORDS, zoneWords, amino, cite, farWords, farNote,
     events, search, elsewhere, mobile, pieces, KINDS, kindFill, density, track, rateTip, highest, poissonRows,
     toggle, explain, table, saveTable, full, figure, noGraph, tableBlock, panel, none, together, forPairs, pairTables, wideTable,
-    LEVEL, TITLE, voices, sentences, sameOnce, say, speech, seenList, stepBox, answers, quiz, later, more, method, download, downloads, section, small, smallBars, smallColumns, smallShares, noTrio, oddOne, facts };
+    LEVEL, TITLE, voices, sentences, sameOnce, say, speech, seenList, stepBox, answers, quiz, later, more, fastaButton, listenFasta, method, download, downloads, section, small, smallBars, smallColumns, smallShares, noTrio, oddOne, facts };
 }

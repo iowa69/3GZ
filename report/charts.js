@@ -101,6 +101,31 @@ function rowChart({ items, width = 1000, rowHeight = 44, labelWidth = 250, value
   return svg(width, items.length * rowHeight + 6, label, line(labelWidth, 0, labelWidth, items.length * rowHeight, COLOR.soft, 1.5) + s);
 }
 
+// All pairs of genomes in one graph: a group for each category, and in the group one thin bar for each pair. One scale for all bars.
+// groups = [{ label, note, bars: [{ pair: 'AC', value, words, fill, tip, mark, weak }] }]. pair = '' if there is only one pair.
+// mark = the value that chance alone gives: a dashed line. weak = the number behind this bar is too small to judge: a white bar with a frame.
+function pairRows({ groups, label, width = 480, labelWidth = 140, valueWidth = 128, max }) {
+  const H = 22, tag = groups.some(g => g.bars.some(d => d.pair)) ? 32 : 0, left = labelWidth + tag, room = width - left - valueWidth, high = max || Math.max(1e-9, ...groups.flatMap(g => g.bars.map(d => Math.max(d.value, d.mark || 0))));
+  let s = '', y = 2;
+  groups.forEach((g, i) => {
+    const h = Math.max(g.bars.length * H, g.note ? 38 : 22);
+    if (i) s += line(0, y - 7, width, y - 7);
+    s += text(0, y + 16, g.label, 'start', 'strong') + (g.note ? text(0, y + 34, g.note, 'start', 'tick') : '');
+    g.bars.forEach((d, n) => {
+      const top = y + n * H, w = d.value > 0 ? Math.max(2, room * Math.min(1, d.value / high)) : 0, colour = d.fill || COLOR.diff;
+      if (d.pair) s += `<text x="${labelWidth}" y="${top + 16}" class="tick strong">${[...d.pair].map((l, j) => `<tspan x="${labelWidth + j * 13}" style="fill:${COLOR[l]}">${l}</tspan>`).join('')}</text>`;
+      s += rect(left, top + 2, w, H - 5, d.weak ? '#fff' : colour, '', d.weak && w ? `stroke="${colour.startsWith('url') ? COLOR.ink : colour}" stroke-width="1.5"` : '');
+      s += text(left + w + 7, top + 16, d.words ?? num(d.value), 'start', 'tick strong');
+      if (d.mark !== undefined && d.mark !== null) { const x = left + room * Math.min(1, d.mark / high); s += line(x, top, x, top + H - 1, '#fff', 5) + line(x, top, x, top + H - 1, COLOR.ink, 2, 'stroke-dasharray="4 2.5"'); }
+      if (d.tip) s += rect(labelWidth, top, width - labelWidth, H, 'transparent', d.tip);
+    });
+    s += line(left, y, left, y + g.bars.length * H, COLOR.soft, 1.5);
+    y += h + 14;
+  });
+  return svg(width, y - 8, label, s);
+}
+const chanceKey = words => `<span class="key"><i class="dashed"></i>${words}</span>`;
+
 // The empty frame of a graph with two number axes. x and y = [smallest, largest]; a tick = [value, text].
 // Gives back the grid (s) and the functions that turn a value into a place on the paper.
 function frame({ width = 1000, height = 320, left = 74, right = 14, top = 26, bottom = 58, x, y, xTicks, yTicks, xTitle, yTitle }) {

@@ -62,6 +62,9 @@ function reverseComplement(seq) {
   return out;
 }
 
+// Sequences as FASTA, 60 letters in each line. records = [[name, letters], ...]. No "|" in a name: some tools read it as a sign of their own.
+const fastaText = records => records.map(([name, s]) => `>${name.replace(/[|\s]+/g, ' ').trim()}\n${s.replace(/.{1,60}/g, '$&\n')}`).join('');
+
 // The contig that holds array position p (binary search).
 function contigAt(genome, p) {
   let lo = 0, hi = genome.contigs.length - 1;
