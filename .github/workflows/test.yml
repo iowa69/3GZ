@@ -74,7 +74,7 @@ jobs:
         include:
           - { system: Windows 11 (ARM), machine: windows-11-arm, zip: windows, program: 3GZ.exe, browsers: edge chrome firefox }
           - { system: Windows Server 2025 (Intel/AMD), machine: windows-2025, zip: windows, program: 3GZ.exe, browsers: edge chrome firefox }
-          - { system: Mac Apple Silicon, machine: macos-26, zip: mac, program: 3GZ.app/Contents/MacOS/3GZ, browsers: safari chrome firefox }
+          - { system: Mac Apple Silicon, machine: macos-15, zip: mac, program: 3GZ.app/Contents/MacOS/3GZ, browsers: safari chrome firefox }
           - { system: Mac Intel, machine: macos-26-intel, zip: mac, program: 3GZ.app/Contents/MacOS/3GZ, browsers: safari chrome firefox }
           - { system: Ubuntu 24.04, machine: ubuntu-24.04, zip: linux, program: 3GZ, browsers: chrome firefox }
           - { system: Ubuntu 26.04, machine: ubuntu-26.04, zip: linux, program: 3GZ, browsers: chrome firefox }
