@@ -4,7 +4,7 @@
 // have is in the lists of the pairs AC and BC, but it is one piece, so it is one row here.
 PARTS.events = R => {
   const { G, labels, three, pairNames, P, D, isOpen, badge, pairBadges, who, genome, seqOf, once, where, cell, xOf, span, across, goTo, goFrom, pieces, mobile, KINDS, kindFill, cite,
-    figure, noGraph, panel, none, together, forPairs, table, saveTable, wideTable, fastaButton, listenFasta, downloads, method, section, small } = R;
+    figure, noGraph, panel, none, together, forPairs, forEqual, table, saveTable, wideTable, fastaButton, listenFasta, downloads, method, section, small } = R;
   const nothing = k => `There is no structural difference of 50 bases or more between ${k[0]} and ${k[1]}.`;
   const far = k => P(k).mode === 'proteins' && !P(k).copies, tag = k => (three ? k : ''), otherOf = (k, l) => (k[0] === l ? k[1] : k[0]);
   const isTurned = kind => kind === 'inverted' || kind === 'moved', names = list => listOf([...list].sort());
@@ -48,7 +48,7 @@ PARTS.events = R => {
     const lanes = labels.map(l => { const m = new Map(); for (const r of all) if (r.places[l]) { const key = against(r, l); if (!m.has(key)) m.set(key, []); m.get(key).push(r); } return [l, [...m].sort((x, y) => x[0].length - y[0].length || (x[0] < y[0] ? -1 : 1))]; });
     // A group with few pieces beside a large group gets a low row, so the map stays small
     const large = q => q[1].length > 4 || q[1].length === Math.max(...lanes.flatMap(x => x[1].map(z => z[1].length))), many3 = lanes.reduce((n, q) => n + q[1].filter(large).length, 0), highOf = q => (!large(q) ? 32 : many3 > 6 ? 40 : 58);
-    const L = 184, W = 1000, longest = Math.max(...G.map(g => g.length)), X = (l, p) => xOf(l, p, (W - L) * genome(l).length / longest, L), decades = Math.ceil(log10(Math.max(1000, all[0].e.length)) - 0.0001);
+    const L = 184, W = 1000, longest = Math.max(...G.map(g => g.length)), X = (l, p) => xOf(l, p, (W - L - 8) * genome(l).length / longest, L), decades = Math.ceil(log10(Math.max(1000, all[0].e.length)) - 0.0001);
     let s = '', y = 4;
     for (const [l, own] of lanes) {
       const end = X(l, span(l));
@@ -69,7 +69,7 @@ PARTS.events = R => {
       if (seqOf(l).contigs.length > 1 && seqOf(l).contigs.length <= 200) for (const c of seqOf(l).contigs.slice(1)) s += line(X(l, c.start), y - 4, X(l, c.start), y + 12, COLOR.ink, 1);
       y += 26;
     }
-    s = niceTicks(longest, 8).filter(t => t < longest * 0.985).map(t => { const x = L + (W - L) * t / longest; return line(x, 2, x, y - 10, '#EDF0F5') + text(x, y + 8, t ? bp(t) : '1', t ? 'middle' : 'start', 'tick'); }).join('') + s + text((L + W) / 2, y + 30, 'Position in each genome', 'middle', 'axis');
+    s = niceTicks(longest, 8).filter(t => t < longest * 0.985).map(t => { const x = L + (W - L - 8) * t / longest; return line(x, 2, x, y - 10, '#EDF0F5') + text(x, y + 8, t ? bp(t) : '1', t ? 'middle' : 'start', 'tick'); }).join('') + s + text((L + W) / 2, y + 30, 'Position in each genome', 'middle', 'axis');
     const owners = new Map(); for (const r of all) if (r.kind === 'extra') { const key = `in ${names(Object.keys(r.places))}, not in ${lacks(r).join(' or ')}`; owners.set(key, (owners.get(key) || 0) + 1); }
     const others = all.filter(r => r.kind !== 'extra').length, spots = 20, columns = lanes.flatMap(([l, own]) => own.map(([key, list]) => { const c = new Array(spots).fill(0); for (const r of list) c[Math.min(spots - 1, Math.floor(spots * (r.places[l].start - 1) / span(l)))]++; return [l, key, c]; }));
     return figure('fig-places', `All genomes on one map: ${num(all.length)} different ${all.length === 1 ? 'piece' : 'pieces'} of 50 bases or more`,
@@ -82,7 +82,7 @@ PARTS.events = R => {
   const eventTable = () => {
     const row = (name, pair) => ({ name, pair, closed: true }), only = i => (p, k) => size(pieces(k).filter(e => e.kind === `only ${k[i]}`)), of = kind => (p, k) => size(pieces(k).filter(e => e.kind === kind));
     const size = list => (list.length ? `${num(list.length)} (${many(sumOf(list.map(e => e.length)), 'base')})` : '0'), extras = k => pieces(k).filter(e => e.kind.startsWith('only '));
-    return `<div class="tight">${wideTable('tab-pieces', 'The structural differences of each pair, in numbers', '', [row('All pieces of 50 bases or more', (p, k) => num(pieces(k).length)), row('Extra in the first genome', only(0)), row('Extra in the second genome', only(1)), row('Divergent (in the first genome)', of('divergent')), row('Inverted', of('inverted')), row('Moved', of('moved')),
+    return `<div class="tight">${wideTable('tab-pieces', `The structural differences${three ? ' of each pair,' : ''} in numbers`, '', [row('All pieces of 50 bases or more', (p, k) => num(pieces(k).length)), row('Extra in the first genome', only(0)), row('Extra in the second genome', only(1)), row('Divergent (in the first genome)', of('divergent')), row('Inverted', of('inverted')), row('Moved', of('moved')),
       row('Largest piece (bases)', (p, k) => (pieces(k).length ? num(pieces(k)[0].length) : '-')), row('Extra pieces that are copies', (p, k) => num(extras(k).filter(e => e.copy).length)), row('Predicted genes in extra pieces', (p, k) => num(sumOf(extras(k).map(e => e.genes)))),
       row('Extra pieces of 700 to 2,500 bases', (p, k) => num(mobile(k[0], k).all + mobile(k[1], k).all))])}</div>`;
   };
@@ -118,14 +118,14 @@ PARTS.events = R => {
   function clumpFigure() {
     const sets = pairNames.map(k => [k, R.clumps(k)]), GROUPS = ['No piece', '1 piece', '2 pieces', '3 pieces', '4 or more'];
     if (!sets.some(q => q[1].n)) return noGraph('fig-clumps', 'Are the pieces spread by chance?', 'There is no piece in the first genome of a pair.');
-    return figure('fig-clumps', `Are the pieces spread by chance? ${cap(forPairs(k => { const c = R.clumps(k); return !c.testable ? 'too few pieces to test' : c.close ? 'they sit close together' : c.even ? 'they are spread more evenly' : 'chance can explain it'; }))}`,
+    return figure('fig-clumps', `Are the pieces spread by chance? ${cap(forEqual(k => { const c = R.clumps(k); return !c.n ? 'no piece' : !c.testable ? 'too few pieces to test' : c.close ? 'they sit close together' : c.even ? 'they are spread more evenly' : 'chance can explain it'; }))}`,
       `We cut the first genome into as many equal parts as there are pieces. ${chanceKey('chance alone')}${sets.some(q => q[1].n && !q[1].testable) ? 'White bar: fewer than 20 pieces, too few to judge.' : ''}`,
       pairRows({ label: 'Parts of the first genome by their number of pieces', labelWidth: 96, valueWidth: 130, groups: GROUPS.map((label, i) => ({ label, bars: sets.filter(q => q[1].n).map(([k, c]) => ({ pair: tag(k), value: c.seen[i] / c.n, mark: c.chance[i], weak: !c.testable, words: `${pct(c.seen[i] / c.n, 0)} (${num(c.seen[i])} of ${num(c.n)})`, tip: `${k[0]} and ${k[1]}: ${many(c.seen[i], 'part')} with ${label.toLowerCase()}. By chance about ${fix(c.chance[i] * c.n, 1)}` })) })) }),
       'clumps', [['Pieces in one part', ...sets.flatMap(([k]) => [`${pairBadges(k)} parts`, `${pairBadges(k)} by chance`])], GROUPS.map((label, i) => [label, ...sets.flatMap(([, c]) => (c.n ? [num(c.seen[i]), fix(c.chance[i] * c.n, 1)] : ['-', '-']))])], { panels: false });
   }
   // Every piece by its size: all pairs on one scale
   function sizeFigure() {
-    const W = 1000, L = 230, right = 120, lane = three ? 27 : 44, max = Math.max(1000, ...pairNames.map(q => pieces(q)[0]?.length || 0)), decades = Math.ceil(log10(max) - 0.0001), x = v => L + (W - L - right) * (log10(v) - log10(50)) / (decades - log10(50));
+    const W = 1000, L = three ? 262 : 214, right = 120, lane = three ? 27 : 44, max = Math.max(1000, ...pairNames.map(q => pieces(q)[0]?.length || 0)), decades = Math.ceil(log10(max) - 0.0001), x = v => L + (W - L - right) * (log10(v) - log10(50)) / (decades - log10(50));
     let s = '', y = 6;
     KIND_NAMES.forEach(([label, note], i) => {
       if (i) s += line(0, y - 8, W, y - 8);
@@ -140,15 +140,15 @@ PARTS.events = R => {
       });
       y += 16;
     });
-    const low = x(IS_SIZE[0]), high = x(IS_SIZE[1]), grid = [50, 100, 1000, 10000, 100000, 1000000, 10000000].filter(t => t <= Math.pow(10, decades) * 1.01).map(t => line(x(t), 0, x(t), y - 6) + text(x(t), y + 12, bp(t), 'middle', 'tick')).join('');
+    const low = x(IS_SIZE[0]), high = x(IS_SIZE[1]), grid = [50, 100, 1000, 10000, 100000, 1000000, 10000000].filter(t => t <= Math.pow(10, decades) * 1.01).map(t => line(x(t), 0, x(t), y - 6) + (t === 100 && x(100) - x(50) < 62 ? '' : text(x(t), y + 12, bp(t), 'middle', 'tick'))).join('');
     return figure('fig-pieces', 'Every piece by its size', `${KEY}<span class="key"><i style="background:#FFF3C9;border:1px solid #8A6500"></i>usual size of an insertion sequence (IS)</span> The numbers on the right are the count and the sum of the bases.`, svg(W, y + 38, 'Structural differences by size, all pairs', rect(low, 0, high - low, y - 6, '#FFF3C9') + grid + s + text((L + W - right) / 2, y + 33, 'Size of the piece (logarithmic)', 'middle', 'axis')), 'events', undefined, { panels: false });
   }
   const EDGES = [50, 200, IS_SIZE[0], IS_SIZE[1] + 1, 10000, 50000, Infinity], SIZE_NAMES = ['50 to 199', '200 to 699', '700 to 2,500', '2,501 to 9,999', '10,000 to 49,999', '50,000 or more'];
   const grouped = k => once('size groups ' + k, () => { const kinds = [`only ${k[0]}`, `only ${k[1]}`, 'divergent']; return SIZE_NAMES.map((_, i) => kinds.map(kind => pieces(k).filter(e => e.kind === kind && e.length >= EDGES[i] && e.length < EDGES[i + 1]))); });
   const groupsFigure = () => {
     const high = Math.max(1, ...pairNames.flatMap(k => grouped(k).flat().map(q => q.length)));
-    return together('fig-sizes', { name: `Size groups: extra pieces with the size of an insertion sequence (700 to 2,500 bases): ${forPairs(k => num(mobile(k[0], k).all + mobile(k[1], k).all))}`, side: true, all: true, words: 'Number of pieces in each group of sizes. All panels have the same scale. The three bars of a group: only in the first genome, only in the second genome, divergent (white).', key: 'sizes', more: { panels: false } }, k => {
-      const cells = grouped(k), kinds = [`only ${k[0]}`, `only ${k[1]}`, 'divergent'], L = 116, room = 340 - L - 40, again = [...k].filter(l => mobile(l, k).all).map(l => `${num(mobile(l, k).again)} of ${num(mobile(l, k).all)} from ${l}`);
+    return together('fig-sizes', { name: `Size groups: extra pieces with the size of an insertion sequence (700 to 2,500 bases): ${forEqual(k => num(mobile(k[0], k).all + mobile(k[1], k).all))}`, side: true, all: true, words: `Number of pieces in each group of sizes.${three ? ' All panels have the same scale.' : ''} The three bars of a group: only in the first genome, only in the second genome, divergent (white).`, key: 'sizes', more: { panels: false } }, k => {
+      const cells = grouped(k), kinds = [`only ${k[0]}`, `only ${k[1]}`, 'divergent'], L = 122, room = 340 - L - 40, again = [...k].filter(l => mobile(l, k).all).map(l => `${num(mobile(l, k).again)} of ${num(mobile(l, k).all)} from ${l}`);
       if (!cells.flat(2).length) return none(pieces(k).length ? 'No piece is extra or divergent.' : nothing(k));
       let s = '';
       cells.forEach((q, i) => { const y = i * 56; s += (i ? line(0, y - 4, 340, y - 4) : '') + text(L - 10, y + 22, SIZE_NAMES[i], 'end', i === 2 ? 'tick strong' : 'tick') + (i === 2 ? text(L - 10, y + 39, 'usual for an IS', 'end', 'tick') : '');

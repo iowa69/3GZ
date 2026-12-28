@@ -1,22 +1,24 @@
 // proteins.js - level 7: the predicted proteins, their partners, and what the differences do to them.
 PARTS.proteins = R => {
   const { G, labels, three, pairNames, openPairs, genome, seqOf, orfsOf, once, P, D, isOpen, badge, pairBadges, who, inside, alone, changes, changedGenes, sameProteins, silent, xOf, where, cell, strandSign, binPlace, goTo, goFrom, effectWords, TYPE_WORDS, zoneWords, amino, cite,
-    figure, noGraph, panel, none, together, forPairs, pairTables, table, saveTable, wideTable, farNote, fastaButton, listenFasta, method, section } = R;
+    figure, noGraph, panel, none, together, forPairs, forEqual, pairTables, table, saveTable, wideTable, farNote, fastaButton, listenFasta, method, section } = R;
   const tag = k => (three ? k : ''), aaOf = o => (o.end - o.start) / 3 - 1, FEW = 50;     // fewer SNPs or indels in genes: chance alone changes the parts a lot (our choice)
+
+  const named = (name, title) => (three ? title : `${name}: ${title[0].toLowerCase()}${title.slice(1)}`);       // with one pair, the title of the pair is the title of the table
 
   // ----- the two key graphs: identity of the pairs, and what the SNPs and indels do. All pairs stand in one graph -----
   const BINS = 24, binOf = q => (q.identity === 100 ? BINS : Math.max(0, Math.min(BINS - 1, Math.floor((q.identity - 52) / 2)))), binName = i => (i === BINS ? '100% in the aligned part' : i === 0 ? 'below 54%' : `${52 + 2 * i}% to ${54 + 2 * i}%`);
   function identityFigure() {
-    const list = pairNames.filter(k => P(k).proteinPairs), missing = pairNames.filter(k => !P(k).proteinPairs), title = `Identity of the proteins: the mean (AAI) is ${forPairs(k => (P(k).aai === null ? 'not available' : identityText(P(k).aai)))}`;
+    const list = pairNames.filter(k => P(k).proteinPairs), missing = pairNames.filter(k => !P(k).proteinPairs), title = `Identity of the proteins: the mean (AAI) is ${forEqual(k => (P(k).aai === null ? 'not available' : identityText(P(k).aai)))}`;
     if (!list.length) return noGraph('fig-proteins', title, G.some(g => g.orfs) ? 'We found no pair of matching proteins.' : 'We found no predicted proteins.');
     const counts = new Map(list.map(k => { const c = new Array(BINS + 1).fill(0); for (const q of D(k).proteins) c[binOf(q)]++; return [k, c]; })), high = Math.max(0.05, ...list.flatMap(k => counts.get(k).map(v => v / P(k).proteinPairs)));
     const W = 480, L = 44, w = (W - L) / (BINS + 1), room = three ? 66 : 170, ticks = niceTicks(100 * high, three ? 2 : 4).filter(t => t <= 100 * high * 1.001);
     let s = '', y = 0;
     for (const k of list) {
-      const c = counts.get(k), n = P(k).proteinPairs, base = y + 26 + room, same = sameProteins(k);
+      const c = counts.get(k), n = P(k).proteinPairs, base = y + 31 + room, same = sameProteins(k);
       s += `<text x="0" y="${y + 15}" class="strong">${three ? [...k].map((l, j) => `<tspan x="${j * 14}" style="fill:${COLOR[l]}">${l}</tspan>`).join('') + '<tspan x="36">' : '<tspan>'}${many(n, 'pair')}: ${same.whole === n ? 'all are' : same.whole ? `${num(same.whole)} (${pct(same.whole / n, 1)}) ${isAre(same.whole)}` : 'none is'} exactly the same</tspan></text>`;
       for (const t of ticks) s += line(L, base - room * t / 100 / high, W, base - room * t / 100 / high) + text(L - 6, base - room * t / 100 / high + 5, `${t}%`, 'end', 'tick');
-      c.forEach((v, i) => { const h = room * v / n / high; if (v) s += rect(L + i * w + 0.5, base - Math.max(1.5, h), w - 1, Math.max(1.5, h), i === BINS ? COLOR.same : COLOR.diff); s += rect(L + i * w, y + 22, w, room + 6, 'transparent', `${k[0]} and ${k[1]}: ${many(v, 'pair')} (${pct(v / n, 1)}) with an identity of ${binName(i)}`); });
+      c.forEach((v, i) => { const h = room * v / n / high; if (v) s += rect(L + i * w + 0.5, base - Math.max(1.5, h), w - 1, Math.max(1.5, h), i === BINS ? COLOR.same : COLOR.diff); s += rect(L + i * w, y + 26, w, room + 6, 'transparent', `${k[0]} and ${k[1]}: ${many(v, 'pair')} (${pct(v / n, 1)}) with an identity of ${binName(i)}`); });
       s += line(L, base, W, base, COLOR.soft, 1.5);
       y = base + 8;
     }
@@ -33,7 +35,7 @@ PARTS.proteins = R => {
     if (!list.length) return noGraph('fig-change', title, openPairs.length ? 'No SNP and no indel is in a predicted gene.' : 'All pairs are too different to align base by base. So there is no list of SNPs and indels to test.');
     const LABELS = [['Synonymous', 'SNP: the same'], ['Missense', 'SNP: amino acid'], ['Stop codon', 'SNP: a new stop'], ['Frameshift', 'indel: not 3, 6 ...'], ['In frame', 'indel: 3, 6, 9 ...'], ['Gene cut', 'deletion: an end']], weak = list.some(k => effectsOf(k).codons < FEW || effectsOf(k).indels < FEW);
     const more = list.filter(k => effectsOf(k).codons >= FEW && silent(k));
-    return figure('fig-change', more.length === list.length || more.length ? `Synonymous SNPs in genes: ${forPairs(k => pct(effectsOf(k).rows[0][0] / effectsOf(k).codons, 1), more)}. By chance: about ${[...new Set(more.map(k => pct(silent(k), 0)))].join(' and ')}` : title,
+    return figure('fig-change', more.length === list.length || more.length ? `Synonymous SNPs in genes: ${forEqual(k => pct(effectsOf(k).rows[0][0] / effectsOf(k).codons, 1), more)}. By chance: about ${[...new Set(more.map(k => pct(silent(k), 0)))].join(' and ')}` : title,
       `Rows 1 to 3: SNPs in genes. Rows 4 to 6: indels in genes. ${chanceKey('chance alone')}${weak ? `White bar: fewer than ${FEW}, too few to judge. ` : ''}${quiet.length ? `${quiet.map(k => `${k[0]} and ${k[1]}`).join(', ')}: no difference in a gene.` : ''}`,
       pairRows({ label: title, labelWidth: 118, valueWidth: 116, max: 1, H: three ? 19 : 22, groups: LABELS.map(([label, note], i) => ({ label, note, bars: list.map(k => { const [v, all, mark] = effectsOf(k).rows[i]; return { pair: tag(k), value: all ? v / all : 0, mark: mark ?? undefined, weak: all < FEW, fill: i === 0 || i === 4 ? COLOR.path : COLOR.diff, words: all ? `${pct(v / all, 1)} (${num(v)})` : i < 3 ? 'no SNP' : 'no indel', tip: `${k[0]} and ${k[1]}, ${label.toLowerCase()}: ${num(v)} of ${many(all, i < 3 ? 'SNP' : 'indel')} in genes` }; }) })) }),
       'change', [['Effect', ...list.flatMap(k => [`${pairBadges(k)} number`, `${pairBadges(k)} of all`, `${pairBadges(k)} part`])], LABELS.map(([label, note], i) => [`${label} (${note})`, ...list.flatMap(k => { const [v, all] = effectsOf(k).rows[i]; return [num(v), num(all), all ? pct(v / all, 1) : '-']; })])], { panels: false });
@@ -60,6 +62,7 @@ PARTS.proteins = R => {
   // Part of the protein that a stop codon, a frameshift or a cut can change
   const lossOf = (v, o) => { const n = (o.end - o.start) / 3; return v.effect === 8 ? n : n - codonOf(v, o); };
   const breaks = k => once('breaks ' + k, () => { const orfs = orfsOf(k[0]), best = new Map(); for (const v of changes(k).broken) if (v.effect !== 4) { const n = lossOf(v, orfs[v.orf]), was = best.get(v.orf); if (!was || n > was.n) best.set(v.orf, { v, n, i: v.orf }); } return [...best.values()].sort((x, y) => y.n - x.n || x.i - y.i); });
+  const breakWords = (v, o) => (v.effect === 8 ? 'gene cut or lost' : `${EFFECT[v.effect].replace('stop gained', 'new stop')} at codon ${num(codonOf(v, o))}`);
   // The most important genes of all pairs in one table. Four short lists; a gene that is important in several pairs is one row.
   function importantTable() {
     const groups = [], used = new Set(), add = (title, picks) => { const list = []; for (const [l, i, p] of picks) { const f = familyOf(l, i), key = labels.map(x => f[x] ?? '-').join(); if (list.length < 6 && !used.has(key)) { used.add(key); list.push({ f, l, p }); } } if (list.length) groups.push([title, list]); };
@@ -74,26 +77,26 @@ PARTS.proteins = R => {
     const cellOf = (k, f, html) => {
       const [a, b] = k, i = f[a], j = f[b], bold = t => (html ? `<b>${t}</b>` : t), br = html ? '<br>' : '; ';
       if (i === undefined && j === undefined) return html ? '<span class="none">in neither</span>' : 'in neither';
-      if (i === undefined || j === undefined) { const l = i === undefined ? b : a, side = l === a ? 0 : 1, o = alone(side, k).list.find(q => q.i === f[l]); return `${bold(`only in ${l}`)}${o ? br + (o.aligned < 0.5 ? 'DNA missing or very different' : 'the DNA is there') : ''}`; }
+      if (i === undefined || j === undefined) { const l = i === undefined ? b : a, side = l === a ? 0 : 1, o = alone(side, k).list.find(q => q.i === f[l]); const v = side === 0 && isOpen(k) ? breaks(k).find(x => x.i === i)?.v : null, why = o ? (touchesN(l, k, o) ? 'unknown letters (N) here' : o.aligned < 0.5 ? 'DNA missing or very different' : 'the DNA is there') : ''; return v ? `${bold(breakWords(v, orfsOf(a)[i]))}${br}only in ${l}${why && v.effect !== 8 ? `; ${why}` : ''}` : `${bold(`only in ${l}`)}${why && br + why}`; }
       const q = partners(a, b).get(i), c = isOpen(k) ? changes(k).per.get(i) : null, hit = isOpen(k) ? breaks(k).find(x => x.i === i) : null, o = orfsOf(a)[i], n = c ? c.snps + c.indels : 0, out = [];
       const same = !q || q.b !== j ? 'no pair of best hits' : q.identity === 100 && hit ? '100% in the aligned part' : q.identity < 100 || n || hit ? `identity ${identityText(q.identity)}` : 'the same', list = n > 9 ? `${num(n)} changes` : [[c?.snps, 'SNP'], [c?.indels, 'indel']].filter(x => x[0]).map(x => many(...x)).join(', ');
-      if (hit) out.push(bold(hit.v.effect === 8 ? 'gene cut' : `${EFFECT[hit.v.effect].replace('stop gained', 'new stop')} at codon ${num(codonOf(hit.v, o))}`), [list, same].filter(Boolean).join('; '));
+      if (hit) out.push(bold(breakWords(hit.v, o)), [list, same].filter(Boolean).join('; '));
       else { if (n) out.push(list + (n > 9 ? ` (by chance ${num((P(k).snps + P(k).ins + P(k).del) * (o.end - o.start) / Math.max(1, P(k).alignedA))})` : '')); out.push(same); }
       return out.join(br);
     };
     const anchor = r => labels.find(l => r.f[l] !== undefined), geneCell = (r, html) => { const l = anchor(r), o = orfsOf(l)[r.f[l]]; return html ? `${badge(l)}<b>${num(r.f[l] + 1)}</b> <span class="small nowrap">at ${cell(l, o.start)}</span>` : `${l} ${r.f[l] + 1} at ${where(l, o.start)}`; };
-    const head = ['Gene', '<span class="nowrap">Amino acids</span>', ...pairNames.map(pairBadges)], width = pairNames.length + 2, plainHead = ['Group', 'Gene', 'Amino acids', ...pairNames], count = sumOf(groups.map(q => q[1].length));
+    const head = ['Gene', '<span class="nowrap">Amino acids</span>', ...pairNames.map(pairBadges)], width = pairNames.length + 2, plainHead = ['Group', 'Gene', 'Amino acids', ...pairNames];
     const goOf = r => { if (r.p !== undefined) return goFrom(r.l, r.p); const l = anchor(r), o = orfsOf(l)[r.f[l]]; return goFrom(l, o.start + (o.end - o.start >> 1)) ?? goFrom(l, o.start, o.end); };
     const html = groups.map(([name, list]) => `<tr class="group"><th scope="rowgroup" colspan="${width}">${name}</th></tr>${list.map(r => { const l = anchor(r), go = goOf(r); return `<tr${go ? ` data-go="${go}" tabindex="0"` : ''}><th scope="row">${geneCell(r, true)}</th><td>${num(aaOf(orfsOf(l)[r.f[l]]))}</td>${pairNames.map(k => `<td>${cellOf(k, r.f, true)}</td>`).join('')}</tr>`; }).join('')}`).join('');
     return `<div class="tableblock tall" id="tab-genes"><h3>${title}</h3><p class="words">Click a row to see the gene in level 4. Gene 1 is the longest of its genome. "By chance": if all genes change equally fast.</p>
-      <div class="scroll"><table class="matrix genes"><thead><tr>${head.map(h => `<th scope="col">${h}</th>`).join('')}</tr></thead><tbody>${html}</tbody></table></div>${saveTable('genes', { head: plainHead, count, rows: () => groups.flatMap(([name, list]) => list.map(r => { const l = anchor(r); return [name.split(':')[0], geneCell(r, false), num(aaOf(orfsOf(l)[r.f[l]])), ...pairNames.map(k => cellOf(k, r.f, false))]; })) })}</div>`;
+      <div class="scroll"><table class="matrix genes"><thead><tr>${head.map(h => `<th scope="col">${h}</th>`).join('')}</tr></thead><tbody>${html}</tbody></table></div>${saveTable('genes', { head: plainHead, count: 0, rows: () => groups.flatMap(([name, list]) => list.map(r => { const l = anchor(r); return [name.split(':')[0], geneCell(r, false), num(aaOf(orfsOf(l)[r.f[l]])), ...pairNames.map(k => cellOf(k, r.f, false))]; })) }).replace('Save all 0 rows', 'Save this table')}</div>`;
   }
 
   // ----- more -----
   // Where the pairs with low identity and the genes without a partner are
   const trackFigure = () => {
     const low = Math.min(90, Math.floor(Math.min(100, ...pairNames.map(k => D(k).proteins.reduce((m, q) => Math.min(m, q.identity), 100))) / 10) * 10), step = low < 60 ? 20 : low < 80 ? 10 : 5;
-    return together('fig-track', { name: `Proteins without a partner along the first genome of each pair: ${forPairs(k => num(alone(0, k).list.length))}`, all: true, key: 'track', more: { panels: false }, words: 'Each dot is one pair of proteins, and its height is the identity. Each line at the bottom is a gene without a partner. The vertical scale is the same for all pairs.' }, k => {
+    return together('fig-track', { name: `Proteins without a partner along the first genome of each pair: ${forPairs(k => num(alone(0, k).list.length))}`, all: true, key: 'track', more: { panels: false }, words: 'Each dot is one pair of proteins, and its height is the identity. Each line at the bottom is a gene without a partner.' + (three ? ' The vertical scale is the same for all pairs.' : '') }, k => {
       const d = D(k), a = k[0], H = three ? 104 : 190;
       if (!d.proteins.length) return none('There is no pair of matching proteins.');
       const orfs = orfsOf(a), centre = o => xOf(a, (o.start + o.end) / 2, 930, 64), Y = v => 10 + H * (1 - (v - low) / (100 - low)), foot = 24 + H, lone = alone(0, k).list;
@@ -116,7 +119,7 @@ PARTS.proteins = R => {
     const list = openPairs.filter(k => D(k).variants.length), used = EFFECT.map((_, i) => i).filter(i => list.some(k => P(k).byEffect[i])), name = i => cap(EFFECT[i].replace('outside ORFs', 'outside genes'));
     if (!list.length) return noGraph('fig-effects', 'Effects of all differences', 'There is no SNP and no indel. So no predicted protein has changed.');
     const all = k => D(k).variants.length;
-    return figure('fig-effects', `Effects of all differences: ${cap(forPairs(k => pct(P(k).byEffect[0] / all(k), 1), list))} are outside of genes`, `Part of all SNPs and indels. Grey does not change a protein. Plum changes a protein, or may change it.${used.length < EFFECT.length - 1 ? ' Effects that do not occur are left out.' : ''}`,
+    return figure('fig-effects', `Effects of all differences: ${cap(forEqual(k => pct(P(k).byEffect[0] / all(k), 1), list))} are outside of genes`, `Part of all SNPs and indels. Grey does not change a protein. Plum changes a protein, or may change it.${used.length < EFFECT.length - 1 ? ' Effects that do not occur are left out.' : ''}`,
       pairRows({ label: 'Effects on the predicted proteins', labelWidth: 126, valueWidth: 116, H: three ? 19 : 22, groups: used.map(i => ({ label: name(i), bars: list.map(k => ({ pair: tag(k), value: P(k).byEffect[i] / all(k), words: `${pct(P(k).byEffect[i] / all(k), 1)} (${num(P(k).byEffect[i])})`, fill: i < 2 || i === 9 ? COLOR.path : COLOR.diff, tip: `${k[0]} and ${k[1]}, ${name(i).toLowerCase()}: ${num(P(k).byEffect[i])} of ${num(all(k))}` })) })) }),
       'effects', [['Effect', ...list.flatMap(k => [`${pairBadges(k)} differences`, `${pairBadges(k)} part`])], EFFECT.map((_, i) => [name(i), ...list.flatMap(k => [num(P(k).byEffect[i]), pct(P(k).byEffect[i] / all(k), 1)])])], { panels: false });
   };
@@ -125,8 +128,8 @@ PARTS.proteins = R => {
     const list = openPairs.filter(k => P(k).snps && inside(k).inBases && inside(k).outBases), mean = k => { const q = inside(k); return 1000 * P(k).snps / (q.inBases + q.outBases); };
     if (!list.length) return noGraph('fig-inside', 'SNPs inside and outside of genes', openPairs.some(k => P(k).snps) ? 'All aligned bases are on one side only: inside genes, or outside of genes.' : 'There is no SNP.');
     const few = list.filter(k => P(k).snps < 20), verdict = k => { const q = inside(k); return few.includes(k) ? 'too few SNPs' : !q.clear ? 'no clear difference' : q.inRate < q.outRate ? 'fewer in genes' : 'more in genes'; };
-    return figure('fig-inside', `SNPs inside and outside of genes: ${forPairs(verdict, list)}`, `A bar of length 1 is the mean of the pair. The number is SNPs per 1,000 aligned bases. ${chanceKey('SNPs spread evenly')}`,
-      pairRows({ label: 'SNP rate inside and outside of genes', labelWidth: 82, valueWidth: 136, groups: [['Inside', 'genes', 'inRate', 'inSnps', 'inBases'], ['Outside', 'of genes', 'outRate', 'outSnps', 'outBases']].map(([label, note, rate, snps, bases], i) => ({ label, note, bars: list.map(k => { const q = inside(k); return { pair: tag(k), value: q[rate] / mean(k), mark: 1, weak: !q.clear, fill: i ? COLOR.path : COLOR.diff, words: `${fix(q[rate], q.digits)} (${num(q[snps])})`, tip: `${k[0]} and ${k[1]}, ${label.toLowerCase()} ${note}: ${many(q[snps], 'SNP')} in ${num(q[bases])} aligned bases` }; }) })) }) + `<p class="under-panel">White bars: chance and clusters of SNPs can explain the difference. ${list.map(k => { const q = inside(k); return `${three ? `${k[0]} and ${k[1]}: ` : ''}difference ${fix(Math.abs(q.inRate - q.outRate), q.digits + 1)}, standard error ${fix(q.error, q.digits + 1)}`; }).join('. ')}.</p>`,
+    return figure('fig-inside', `SNPs inside and outside of genes: ${forEqual(verdict, list)}`, `A bar of length 1 is the mean of the pair. The number is SNPs per 1,000 aligned bases. ${chanceKey('SNPs spread evenly')}`,
+      pairRows({ label: 'SNP rate inside and outside of genes', labelWidth: 82, valueWidth: 136, groups: [['Inside', 'genes', 'inRate', 'inSnps', 'inBases'], ['Outside', 'of genes', 'outRate', 'outSnps', 'outBases']].map(([label, note, rate, snps, bases], i) => ({ label, note, bars: list.map(k => { const q = inside(k); return { pair: tag(k), value: q[rate] / mean(k), mark: 1, weak: !q.clear, fill: i ? COLOR.path : COLOR.diff, words: `${fix(q[rate], q.digits)} (${num(q[snps])})`, tip: `${k[0]} and ${k[1]}, ${label.toLowerCase()} ${note}: ${many(q[snps], 'SNP')} in ${num(q[bases])} aligned bases` }; }) })) }) + `<p class="under-panel">White bars: chance and clusters of SNPs can explain the difference. ${list.map(k => { const q = inside(k); return `${three ? `${k[0]} and ${k[1]}: d` : 'D'}ifference ${fix(Math.abs(q.inRate - q.outRate), q.digits + 1)}, standard error ${fix(q.error, q.digits + 1)}`; }).join('. ')}.</p>`,
       'inside', [['Place', ...list.flatMap(k => [`${pairBadges(k)} SNPs`, `${pairBadges(k)} aligned bases`, `${pairBadges(k)} SNPs per 1,000`])], [['Inside predicted genes', 'inSnps', 'inBases', 'inRate'], ['Outside', 'outSnps', 'outBases', 'outRate']].map(([name, a, b, c]) => [name, ...list.flatMap(k => { const q = inside(k); return [num(q[a]), num(q[b]), fix(q[c], 4)]; })])], { panels: false });
   };
   const geneHead = ['Gene', 'Position', 'Strand', 'Amino acids', 'SNPs', 'Missense', 'Synonymous', 'Indels', 'Changes per 1,000 bases', 'Identity of the pair'];
@@ -134,7 +137,7 @@ PARTS.proteins = R => {
     const list = changedGenes(k), partner = partners(k[0], k[1]), a = k[0];
     if (!list.length) return none('No predicted gene has a SNP or an indel.');
     const cells = (g, place) => [num(g.i + 1), place(a, g.start), strandSign(g.strand), num(g.length / 3 - 1), num(g.snps), num(g.missense), num(g.silent), num(g.indels), fix(g.rate, 1), partner.has(g.i) ? identityText(partner.get(g.i).identity) : 'no partner'];
-    return { title: list.length > 10 ? `10 of ${num(list.length)} genes with a difference` : `${allOf(list.length, 'gene')} with a difference`, head: geneHead, rows: list.slice(0, 10).map(g => ({ go: goTo(k, g.start + (g.length >> 1)), cells: cells(g, cell) })), all: { head: geneHead, count: list.length, rows: () => list.map(g => cells(g, where)) } };
+    return { title: named('Genes with most changes for their length', list.length > 10 ? `10 of ${num(list.length)} genes with a difference` : `${allOf(list.length, 'gene')} with a difference`), head: geneHead, rows: list.slice(0, 10).map(g => ({ go: goTo(k, g.start + (g.length >> 1)), cells: cells(g, cell) })), all: { head: geneHead, count: list.length, rows: () => list.map(g => cells(g, where)) } };
   });
   // One row for each codon: several SNPs of one codon make one stop codon
   const brokenTables = () => pairTables('tab-broken', 'Genes that may be broken or changed at the end', 'These are genes of the first genome of the pair, in the order of the genome. A gene that is broken in the first genome is not in this list. A change near the end of a gene often does less harm. A stop codon near the start can also mean that the real gene begins later.', k => {
@@ -144,7 +147,7 @@ PARTS.proteins = R => {
     const place = (v, o) => { const n = codonOf(v, o), all = (o.end - o.start) / 3; return v.effect === 8 && (v.a < o.start || v.a >= o.end) ? 'before the gene' : `codon ${num(n)} of ${num(all)} (${pct(n / all, 0)})`; };
     const what = v => (v.type === SNP ? `${BASES[v.ref]} to ${BASES[v.alt]}` : `${TYPE_WORDS[v.type]} of ${many(v.length, 'base')}`), cells = (row, where2) => { const v = row[0], o = orfs[v.orf]; return [where2(a, v.a), EFFECT[v.effect], row.map(what).join(' and ') + (v.type === SNP ? ` (${amino(v.aaFrom)} to ${amino(v.aaTo)})` : ''), `${num(v.orf + 1)} (${num(aaOf(o))} amino acids)`, place(v, o), zoneWords(row.reduce((z, x) => z | x.zone, 0))]; };
     const head = ['Position', 'Effect', 'Difference', 'Gene', 'Place in the gene', 'Zone'], count = i => list.filter(q => q[0].effect === i).length;
-    return { title: `${listOf([[3, 'new stop codon'], [4, 'lost stop codon'], [6, 'frameshift'], [8, 'deletion that cuts a gene', 'deletions that cut a gene']].filter(q => count(q[0])).map(([i, one, more]) => many(count(i), one, more)))}${list.length > 10 ? `. The first 10 of ${num(list.length)}` : ''}`, head,
+    return { title: named('Genes that may be broken or changed at the end', `${listOf([[3, 'new stop codon'], [4, 'lost stop codon'], [6, 'frameshift'], [8, 'deletion that cuts a gene', 'deletions that cut a gene']].filter(q => count(q[0])).map(([i, one, more]) => many(count(i), one, more)))}${list.length > 10 ? `. The first 10 of ${num(list.length)}` : ''}`), head,
       rows: list.slice(0, 10).map(q => ({ go: goTo(k, q[0].a), cells: cells(q, cell) })), all: { head, count: list.length, rows: () => list.map(q => cells(q, where)) } };
   });
   // Unknown letters in the gene, or opposite to it: then the reason is the assembly, not the gene
@@ -154,7 +157,7 @@ PARTS.proteins = R => {
     if (!count) return none(P(k).proteinPairs ? 'There are none. Every predicted protein has a partner in the other genome.' : 'There are no predicted proteins.');
     const reason = (l, o) => (touchesN(l, k, o) ? 'Unknown letters (N) here: we cannot compare' : o.aligned < 0.5 ? 'DNA missing or very different' : 'DNA is there: gene broken, shorter or predicted in another way');
     const cells = (side, o, place, mark) => [mark(k[side]), num(o.i + 1), place(k[side], o.start), strandSign(o.strand), num(o.aa), pct(o.aligned, 0), reason(k[side], o)];
-    return { title: `${num(both[0].list.length)} in genome ${k[0]}, ${num(both[1].list.length)} in genome ${k[1]}`, head, rows: both.flatMap((q, side) => q.list.slice(0, 5).map(o => ({ go: goFrom(k[side], o.start, o.end), cells: cells(side, o, cell, badge) }))), all: { head, count, rows: () => both.flatMap((q, side) => q.list.map(o => cells(side, o, where, l => l))) } };
+    return { title: named('Proteins without a partner', `${num(both[0].list.length)} in genome ${k[0]}, ${num(both[1].list.length)} in genome ${k[1]}`), head, rows: both.flatMap((q, side) => q.list.slice(0, 5).map(o => ({ go: goFrom(k[side], o.start, o.end), cells: cells(side, o, cell, badge) }))), all: { head, count, rows: () => both.flatMap((q, side) => q.list.map(o => cells(side, o, where, l => l))) } };
   }, { all: true });
   // All predicted genes, with their partners: the list that turns a gene number into a place
   const proteinOf = (l, o) => { let s = o.strand ? reverseComplement(seqOf(l).seq.slice(o.start, o.end)) : seqOf(l).seq.slice(o.start, o.end), out = 'M'; for (let i = 3; i + 5 < s.length; i += 3) out += s[i] > 3 || s[i + 1] > 3 || s[i + 2] > 3 ? 'X' : CODE[s[i] << 4 | s[i + 1] << 2 | s[i + 2]]; return out; };
