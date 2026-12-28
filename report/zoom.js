@@ -529,11 +529,12 @@ PARTS.landscape = R => {
           const empty = holes.filter(k => k.from < q.to && k.to > q.from).map(k => [Math.max(x, X(k.from)), Math.min(e, X(k.to))]);
           for (let [a, b] of empty) { if (a < x + 1) a -= 1.5; if (b > e - 1) b += 1.5; c.fillStyle = '#fff'; c.fillRect(a, top - 1.5, b - a, high + 3); c.fillStyle = COLOR.soft; c.fillRect(a, top + high / 2 - 0.75, b - a, 1.5); }
           if (empty.length) continue;
-          const room = Math.min(e, g.x1) - Math.max(x, g.x0) - 2 * tip, name = [`protein ${num(q.i + 1)} of ${l}, ${num(q.aa)} amino acids`, `protein ${num(q.i + 1)}`, num(q.i + 1)].find((t, n) => room > [270, 86, 34][n]);
-          if (name) {                                   // beside the yellow band, never under it
-            type(13, chosen);
-            const long = c.measureText(name).width / 2 + 5, under = main && q !== main && q.from < main.to && q.to > main.from, a = Math.max(x, g.x0, under && q.from >= main.from ? X(main.to) + 4 : 0) + tip / 2, b = Math.min(e, g.x1, under && q.from < main.from ? X(main.from) - 4 : W) - tip / 2, clear = half > 30 || Math.abs((a + b) / 2 - middleOf) > long + half, free = (clear ? [[a, b]] : [[a, Math.min(b, middleOf - half)], [Math.max(a, middleOf + half), b]]).map(([m, n]) => [(m + n) / 2, n - m]).filter(q => q[1] > 2 * long).sort((m, n) => n[1] - m[1])[0];
-            if (free) say(name, free[0], top + 15, { size: 13, align: 'center', bold: chosen });
+          type(13, chosen);                                // the longest name that has room beside the yellow band, never under it
+          const under = main && q !== main && q.from < main.to && q.to > main.from, a = Math.max(x, g.x0, under && q.from >= main.from ? X(main.to) + 4 : 0) + tip / 2, b = Math.min(e, g.x1, under && q.from < main.from ? X(main.from) - 4 : W) - tip / 2;
+          if (b - a > 26) for (const name of [`protein ${num(q.i + 1)} of ${l}, ${num(q.aa)} amino acids`, `protein ${num(q.i + 1)}`, num(q.i + 1)]) {
+            const long = c.measureText(name).width / 2 + 5, clear = half > 30 || Math.abs((a + b) / 2 - middleOf) > long + half;
+            const free = (clear ? [[a, b]] : [[a, Math.min(b, middleOf - half)], [Math.max(a, middleOf + half), b]]).map(([m, n]) => [(m + n) / 2, n - m]).filter(q => q[1] > 2 * long).sort((m, n) => n[1] - m[1])[0];
+            if (free) { say(name, free[0], top + 15, { size: 13, align: 'center', bold: chosen }); break; }
           }
         }
         c.globalAlpha = 1;
@@ -587,9 +588,12 @@ PARTS.landscape = R => {
     for (const l of labels) { const y = slot(l), b = W < 560 ? 26 : 30; box(2, y.body + y.high / 2 - 15, b, 30, fillFor(c, l, scale), 5); c.lineWidth = 3; type(19, true); c.textAlign = 'center'; c.strokeStyle = 'rgba(0,0,0,.4)'; c.strokeText(l, 2 + b / 2, y.body + y.high / 2 + 7); c.fillStyle = '#fff'; c.fillText(l, 2 + b / 2, y.body + y.high / 2 + 7); }
     // how high are we? the width of the view in words, and a ruler
     const long = round(Math.min(170, g.width * 0.3) / s, false), size = long * s, y = H - 9;
-    say(w >= line.total * 0.98 ? 'The whole genome' : `${heightWords(w)}: ${many(Math.round(w), 'base')}${W < 560 ? '' : ' across'}`, g.x0, y, { size: 15, bold: true });
+    const ruler = many(long, 'base'), whole = w >= line.total * 0.98, kind = whole ? 'The whole genome' : heightWords(w), wideNow = whole ? kind : `${kind}: ${many(Math.round(w), 'base')} across`;
+    type(15, true);
+    const roomLeft = g.width - size - c.measureText(ruler).width - 24, title = [wideNow, wideNow.replace(' across', ''), kind].find(t => c.measureText(t).width < roomLeft);
+    if (title) say(title, g.x0, y, { size: 15, bold: true });
     c.fillStyle = COLOR.ink; c.fillRect(g.x1 - size, y - 5, size, 3); c.fillRect(g.x1 - size, y - 11, 2, 15); c.fillRect(g.x1 - 2, y - 11, 2, 15);
-    say(`${many(long, 'base')}`, g.x1 - size - 8, y, { size: 15, bold: true, align: 'right' });
+    say(ruler, g.x1 - size - 8, y, { size: 15, bold: true, align: 'right' });
     c.restore();
   }
   const HEIGHT_WORDS = [[150000, 'A large region'], [8000, 'A region with genes'], [2600, 'A few genes'], [260, 'One gene'], [26, 'Single bases'], [0, 'Codons']], heightWords = w => HEIGHT_WORDS.find(q => w > q[0])[1];
@@ -841,7 +845,7 @@ PARTS.landscape = R => {
     const high = highestOf(openPairs), bars = slim ? 170 : 500, rowsOf = k => { const xs = []; return [...topWindows(k)].sort((u, v) => u.from - v.from).map(w => { const x = Math.min(W - 11, Math.max(11, xOf(k[0], (w.from + w.to) / 2, W))); let r = 0; while (xs[r] !== undefined && x - xs[r] < 23) r++; xs[r] = x; return { ...w, x, r }; }); };
     const most = Math.max(0, ...openPairs.filter(k => !isFew(k)).map(k => Math.max(...rowsOf(k).map(m => m.r)) + 1)), above = most * 22 + 8, base = above + (slim ? 130 : 170);
     const ticks = a => (slim ? niceTicks(genome(a).length, 3).filter(t => t < genome(a).length * 0.9) : niceTicks(genome(a).length, 8).filter(t => t < genome(a).length * 0.985)).map(t => { const x = xOf(a, t + 1, W); return text(Math.max(1, x), base + 20, t ? bp(t) : '1', t ? 'middle' : 'start', 'tick'); }).join('') + text(W, base + 20, bp(genome(a).length), 'end', 'tick');
-    return together('fig-density', { name: `SNPs per 1,000 aligned bases along the genome: the mean is ${forPairs(k => rateText(snpRate(P(k))), openPairs)}`, key: 'density', side: slim,
+    return together('fig-density', { name: `SNPs per 1,000 aligned bases along the genome: the mean is ${forPairs(k => (P(k).snps ? rateText(snpRate(P(k))) : '0'), openPairs)}`, key: 'density', side: slim,
       words: `${slim ? 'All panels have the same scale. The horizontal axis is the first genome of the pair. ' : ''}${openPairs.every(isFew) ? 'Click a line to fly there.' : 'The numbers mark the windows with most SNPs. They are in the table "Windows with most SNPs". Click a bar or a line to fly there.'}` }, k => {
       const p = P(k), a = k[0];
       if (!p.snps) return none(`There is no SNP between ${a} and ${k[1]}. We compared ${num(p.matches)} bases.`);
@@ -859,7 +863,7 @@ PARTS.landscape = R => {
       return panel(`${many(p.snps, 'SNP')}. Each bar is ${n === bars ? `1/${bars} of the genome` : 'one window'}. The highest window has ${num(topWindows(k)[0]?.snps ?? 0)}`, '', svg(W, base + 26, `SNP density along genome ${a}`, s + line(0, base, W, base, COLOR.soft, 1.5) + ticks(a)));
     });
   };
-  const windowTables = () => pairTables('tab-windows', 'Windows with most SNPs', 'Windows of 1,000 bases, ten at most. Click a row to fly to its first base in the moving view. The genes are the numbers of the predicted proteins.', k => {
+  const windowTables = () => pairTables('tab-windows', 'Windows with most SNPs', openPairs.some(k => P(k).snps) ? 'Windows of 1,000 bases, ten at most. Click a row to fly to its first base in the moving view. The genes are the numbers of the predicted proteins.' : '', k => {
     const top = topWindows(k), a = k[0];
     if (!top.length) return none(`There is no SNP between ${a} and ${k[1]}.`);
     const w = P(k).windows, head = ['No.', `Position in ${a}`, 'SNPs', 'Indels', 'Aligned bases', 'Identity', `Genes of ${a}`];
