@@ -1,0 +1,5 @@
+# The same bytes on every system, so the checksums are the same too.
+* text=auto eol=lf
+*.gz binary
+*.woff2 binary
+*.png binary

@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="author" content="Giovanni Lorenzin, IOWA-BioTech">
+<title>3GZ - Trio Genome Zoom</title>
+<!--ICON-->
+<style id="report-css">/*REPORT_CSS*/</style>
+<style>/*APP_CSS*/</style>
+</head>
+<body>
+<main id="start">
+  <header>
+    <p class="brandbar"><b>3GZ</b> Trio Genome Zoom <span>Version /*VERSION*/. Works offline.</span></p>
+    <svg viewBox="0 0 1200 72" preserveAspectRatio="none" class="band" aria-hidden="true"><polygon points="742,0 758,0 1200,48 0,48" fill="#E4EDF7"/><polygon points="0,48 1200,48 1200,72 0,72" fill="#CBD2DC"/><g fill="#8B0F50"><rect x="70" y="48" width="3" height="24"/><rect x="214" y="48" width="3" height="24"/><rect x="229" y="48" width="3" height="24"/><rect x="391" y="48" width="3" height="24"/><rect x="660" y="48" width="3" height="24"/><rect x="903" y="48" width="3" height="24"/><rect x="1108" y="48" width="3" height="24"/></g></svg>
+    <h1>Are these genomes the same?</h1>
+    <p class="lead">3GZ compares two or three bacterial genome assemblies, and no more. It zooms from the whole genome down to each SNP. Your files stay on this computer.</p>
+  </header>
+  <p id="too-old" class="message late">3GZ cannot run in this browser. The browser is too old, or JavaScript is switched off. Please open this file in a current version of Chrome, Edge, Firefox or Safari.</p>
+  <div class="cards">
+    <!--CARDS-->
+  </div>
+  <div id="message" class="message" role="alert" hidden><p id="message-text"></p><textarea id="details" rows="6" readonly hidden aria-label="Error report"></textarea></div>
+  <div id="actions" class="actions"><button id="run" class="primary" disabled>Compare the genomes</button><button id="example">Open the example (three <em>Bacillus subtilis</em> genomes)</button></div>
+  <p id="hint" class="hint" role="status"></p>
+  <div id="progress" class="progress" hidden><p id="step" role="status">Starting</p><progress id="done" max="10" value="0" aria-labelledby="step"></progress><p><span id="seconds">0 s</span>. <span id="wait">Keep this tab open.</span> <button id="stop">Stop</button></p></div>
+  <section class="help"><h2>Which files do I need?</h2>
+    <p><b>FASTA (needed).</b> The assembled genome. At NCBI, open the genome page, choose Download, and select "Genome sequences (FASTA)". The file name often ends in .fna. A .gz file is fine. A .zip file must be unzipped first.</p>
+    <p><b>FASTQ (optional).</b> The sequencing reads of the same sample. They help to separate real differences from assembly errors. Reads alone are not enough.</p>
+    <p><b>The example.</b> Three <em>Bacillus subtilis</em> genomes from NCBI: GCF_000009045.1 (strain 168), GCF_000789275.1 (a second assembly of strain 168) and GCF_000209795.2 (natto BEST195). It takes about 40 seconds.</p>
+    <p><b>Limits.</b> 3GZ is made for bacteria and archaea, up to 20 million bases per genome. For more than three genomes, use other tools.</p>
+    <p class="small">3GZ /*VERSION*/, build /*SOURCE_SHA*/. Author: Giovanni Lorenzin, IOWA-BioTech. MIT licence.</p></section>
+</main>
+<div id="report" hidden></div>
+<!--EXAMPLES-->
+<script id="engine-code">
+/*ENGINE*/
+</script>
+<script id="report-code">
+/*REPORT*/
+</script>
+<script>
+/*APP*/
+</script>
+</body>
+</html>
