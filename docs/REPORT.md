@@ -12,9 +12,9 @@ This file is the contract for everybody who changes the report. The professor as
 | Part | Id | Content |
 |---|---|---|
 | The answer | `answer` | Genome names. The conclusion in one sentence for all genomes, 2 to 4 sentences with the numbers, how sure we are. One picture of all genomes together. |
-| All results in one table | `all-results` | Rows: measures, grouped by level. Columns: A, B, C for values of one genome, then A-B, A-C, B-C for values of a pair. Each row has a link to its level. "Save this table (TSV)". |
-| The chain | `chain` | Seven steps (eight with reads or three genomes), one line each: question, what we see, so. Each step has a link to its level. The last step is the conclusion again. |
-| What we cannot be sure about | `unsure` | Short list. |
+| All results in one table | `all-results` | Two tables side by side: "Each genome" (columns A, B, C) and "Each pair" (columns A-B, A-C, B-C). The main results are bold and stand at the top. The number before each measure is its level, and a link to it. One button saves all rows in one file. Below the genomes: the circular map of the first genome that is mainly one contig. |
+| The chain | `chain` | Seven steps (eight with reads or three genomes) on one screen. For each step: the question (a click opens the level), a short answer with badges, its most important number for each genome or pair as a bar, and the open point that leads to the next question. The last line is the conclusion again. The short answer is `brief` of the step, or the first sentence of `means`. |
+| What we cannot be sure about | `unsure` | Short list. Closed box: how we choose the words for each pair, and the limit for windows with many SNPs. |
 | Level 1 to 7 | `size` `kmers` `synteny` `landscape` `events` `letters` `proteins` | See section 2. |
 | Reads (if given), Three genomes (if three) | `reads` `three` | Same pattern as a level. |
 | Why do they differ? | `why` | Section 4. |
