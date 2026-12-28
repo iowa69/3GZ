@@ -1,4 +1,42 @@
 {
-  "example": "07d26eeabd16a335afcec5929baa30704b262e8f689f6d2e5045394803343ccd",
-  "reads": "e0e9855720d7e4543e3a2a85f3a75eda8a2225d2f9c3318a89fa2dcfabbb0082"
+  "reads": {
+    "digest": "1fa2d8d896c017cdb6a39a07ba2012f5ca3ce343b8ce3c57de57857de2fc9c25",
+    "files": {
+      "r.AB.vcf": "2d00f24dc08eb028adabf3c485ddb633e0c37e82d98bac16dba7c769ed5bf7a7",
+      "r.blocks.tsv": "ee4f6ff5c03dfb9a848444cbf92e85090859aaf81f558a03fc813526629da8e4",
+      "r.json": "1416576d7bdd097a6f1effc89f2a810c954741131af2a5bed3ec64dfc4385574",
+      "r.proteins.tsv": "ff752e905a7df97e62b122b2044d92a90edab4bfb60f7d3e33efc8beea26bb6a",
+      "r.segments.tsv": "58388a0d3db47f15d8964349279aa514192b2c9ed20ffcc38a6eaacace89452b",
+      "r.summary.tsv": "cab78187a9cb6f5665abf35befb1d615bdb05aca77d7a5f9b1a81e1061e0d611",
+      "r.variants.tsv": "702fb434940fac78b710aeec4ef3f46be62bde9ca07e167c9081ea6784c7726e"
+    }
+  },
+  "example": {
+    "digest": "8d5c4d110b937e2c4fe8e904a00feb1999ca40b53c030919a05bb503ea8ca230",
+    "files": {
+      "r.AB.vcf": "65c3dfdf7c41a8eb521e0530077498c48122ff71f262b47bb96305895dc661fe",
+      "r.AC.vcf": "5c1af5292c6682da574d55f3da0f843b82c96b1b103c428642f8b2f926d3753c",
+      "r.BC.vcf": "e05daf8e1636d169b8a1d35fd1ef34dc85ad6fb319a634b6a11c0c92e5b182c4",
+      "r.blocks.tsv": "19bf77426f41ff977c00bda3a657a310db290db904e5afa280dcd7d9d4f052df",
+      "r.json": "18e0215180d9d2824d1ed36737d8db61d58f2ac8859c8023ed43cb0c19b64759",
+      "r.proteins.tsv": "8a4836ae35da307276c4a59365e58a66e70aaf1488b8a158f40ebc752050e715",
+      "r.segments.tsv": "aabbc079696ed1e766cebefc82fcabdddd8e654e67d6f84909410c83e478d814",
+      "r.summary.tsv": "3c0bedcbe1631f625766f537dcb48b1df2d93ff6aaeee86f74beb2d6efd6006d",
+      "r.variants.tsv": "0ec474813dbdef31fcfba97d6b8ae61ef106c523da76cdd68f5bbd88686fdeaf"
+    }
+  },
+  "mixed": {
+    "digest": "6d65561d2a136a932afcc1520d40aa4fa8eace678af56aba176063489dcaf265",
+    "files": {
+      "r.AB.vcf": "b1725eead584d8d7170d41911a286562aef7ad9ad25543e3a7a42e8b549d83e9",
+      "r.AC.vcf": "287f6115dc6ad1aa7d76e972c98735ef6ebbb3918c2e91d6f1f9cb586f613de5",
+      "r.BC.vcf": "8c83d4b0cb6c605692873b86d64604a43e346d218b092a047bc21ac40d2219b5",
+      "r.blocks.tsv": "1f9fe31d4e777dc1f014465e19c1c098f227bfb034a3bf6116deefa0786cc30c",
+      "r.json": "e4f1ae141ff02e48cc4b87c2490ac1ac7f79c5bf57c99d3d5901de11679b9d72",
+      "r.proteins.tsv": "06e26a773c7fc746a486e8c0b174ef8497460e4bfad82f1b030c0cec2ea5c9a5",
+      "r.segments.tsv": "6f8ff85554d704287ff9ae668d26a57d361ae2a16f442f3d34c66dfad47aef85",
+      "r.summary.tsv": "2e1919762e63deb93b548b031af436d4ddc2b56120bd009b9931c971ed0b5336",
+      "r.variants.tsv": "afc760c299eb34ac51dfd75f78dcdf4b31c2f4fdd4fd62f2939e310c82f74ae2"
+    }
+  }
 }

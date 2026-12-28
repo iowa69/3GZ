@@ -6,7 +6,7 @@
 
 One line per test: PASS, FAIL or SKIP. Exit code 1 if anything fails.
 Useful options: --only TEXT (run the tests whose name contains TEXT), --keep DIR (keep all files),
---engine "COMMAND" (test another program that follows the same contract), --jobs N.
+--engine COMMAND (test this program, default: the newest 3GZ in build/), --jobs N.
 """
 import argparse
 import bisect
@@ -17,7 +17,6 @@ import json
 import os
 import random
 import re
-import shlex
 import shutil
 import subprocess
 import sys
@@ -25,6 +24,7 @@ import tempfile
 import threading
 import time
 
+import built
 import plant as P
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -39,8 +39,9 @@ ZONES = {"clear", "repeat", "contig_end", "homopolymer", "cluster"}
 READ_WORDS = {"supported", "contradicted", "mixed", "unclear", "not tested"}
 EFFECTS = {"outside ORFs", "synonymous", "missense", "stop gained", "stop lost", "start codon", "frameshift",
            "in-frame indel", "gene cut or lost", "unknown"}
-TRACE = re.compile(r"^\s+at .+[:(]\S*\d+|node:internal|Traceback \(most recent|^Node\.js v\d|"
-                   r"^(Uncaught )?\w*(Error|Exception)\b.*:", re.M)
+# What a crash, or a mistake that a sanitizer found, looks like on stderr.
+TRACE = re.compile(r"terminate called|Assertion|Segmentation fault|[Cc]ore dumped|\w+Sanitizer|runtime error:|unexpected happened|"
+                   r"^\w*(Exception|Traceback)\b", re.M)
 JSON_FIELDS = ("mode snps ins del insBases delBases ani afA afB jaccard sharedKmers "
                "alignedA alignedB").split()
 
@@ -60,7 +61,7 @@ def need(ok, message):
 
 # ---------------------------------------------------------------- running the engine
 
-Run = collections.namedtuple("Run", "code err json variants blocks segments json_path")
+Run = collections.namedtuple("Run", "code err json variants blocks segments out")
 
 
 class Engine:
@@ -92,7 +93,7 @@ class Engine:
         cmd = self.command + list(files)
         for flag, path in reads:
             cmd += [flag, path]
-        cmd += ["--json", jpath, "--tsv", os.path.join(out, "t")]
+        cmd += ["--json", jpath, "--tsv", os.path.join(out, "t"), "--vcf", os.path.join(out, "t")]
         try:
             r = subprocess.run(cmd, capture_output=True, timeout=self.timeout, cwd=cwd or out,
                                env={**os.environ, **(env or {})}, stdin=subprocess.DEVNULL)
@@ -109,13 +110,13 @@ class Engine:
                 path = os.path.join(out, f"t.{part}.tsv")
                 if os.path.exists(path):
                     tables[i] = read_table(path, cols)
-        return Run(r.returncode, err, data, *tables, jpath)
+        return Run(r.returncode, err, data, *tables, out)
 
     def good(self, files, **kw):
         """Run, and require a normal end with all output files."""
         r = self.run(files, **kw)
         need(r.code == 0, f"exit code {r.code}, expected 0: {first_line(r.err)}")
-        need(not TRACE.search(r.err), f"stack trace on stderr: {first_line(r.err)}")
+        need(not TRACE.search(r.err), f"a crash on stderr: {first_line(r.err)}")
         need(r.json is not None, "results.json was not written")
         for name in ("variants", "blocks", "segments"):
             need(getattr(r, name) is not None, f"PREFIX.{name}.tsv was not written")
@@ -328,6 +329,89 @@ def check_json(run, pair):
         span = sum(b[side + "_end"] - b[side + "_start"] + 1 for b in blocks)
         need(p[key] in (span, pure), f"{pair}.{key} is {p[key]}, the blocks give {span} (or {pure} without indels)")
     return f"{count['SNP']} SNPs, {count['INS']} insertions, {count['DEL']} deletions"
+
+
+def read_vcf(path):
+    """The records of a VCF file, after a check of its header."""
+    with open(path, encoding="utf-8", newline="") as f:
+        lines = f.read().split("\n")
+    need(lines[0] == "##fileformat=VCFv4.3" and lines[-1] == "", "the VCF file has no correct first line or no last line end")
+    head = [x for x in lines if x.startswith("#")]
+    need(lines[:len(head)] == head and head[-1] == "#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO", "the VCF header is not correct")
+    lengths = {m[1]: int(m[2]) for m in (re.match(r"##contig=<ID=([^,>]+),length=(\d+)", x) for x in head) if m}
+    known = {kind: {m[1] for m in (re.match(rf"##{kind}=<ID=([^,>]+)", x) for x in head) if m} for kind in ("FILTER", "INFO")}
+    records = []
+    for x in lines[len(head):-1]:
+        columns = x.split("\t")
+        need(len(columns) == 8, f"a VCF line has {len(columns)} columns, expected 8")
+        contig, pos, _, ref, alt, _, filters, info = columns
+        where = f"VCF {contig}:{pos}"
+        need(contig in lengths, f"{where}: this contig is not in the header")
+        need(re.fullmatch("[ACGTN]+", ref) and re.fullmatch("[ACGTN]+", alt) and ref != alt, f"{where}: REF {ref[:20]!r}, ALT {alt[:20]!r}")
+        need(1 <= int(pos) <= int(pos) + len(ref) - 1 <= lengths[contig], f"{where}: outside the contig")
+        need(filters == "PASS" or set(filters.split(";")) <= known["FILTER"], f"{where}: FILTER {filters!r} is not in the header")
+        need({part.split("=")[0] for part in info.split(";")} <= known["INFO"], f"{where}: INFO {info!r} is not in the header")
+        records.append((contig, int(pos), ref, alt, dict(part.split("=", 1) for part in info.split(";"))))
+    return records, lengths
+
+
+def check_vcf(run, pair, ga, gb):
+    """The VCF file alone, applied to genome A, must give B in every block. This does not use the table of variants."""
+    a, b = dict(ga), dict(gb)
+    records, lengths = read_vcf(os.path.join(run.out, f"t.{pair}.vcf"))
+    need(lengths == {name: len(seq) for name, seq in ga}, "the contigs in the VCF header are not the contigs of A")
+    order = [name for name, _ in ga]
+    places = [(order.index(r[0]), r[1]) for r in records]
+    need(places == sorted(places), "the VCF records are not sorted by contig and position")
+    edits = collections.defaultdict(list)
+    for contig, pos, ref, alt, info in records:
+        need(a[contig][pos - 1:pos - 1 + len(ref)] == ref, f"VCF {contig}:{pos}: REF is not what genome A has there")
+        start, end = pos - 1, pos - 1 + len(ref)
+        if info["TYPE"] != "SNP":                           # one base next to the change is only there because VCF wants it
+            first = ref[0] == alt[0] and not (pos == 1 and ref[-1] == alt[-1])
+            need(first or ref[-1] == alt[-1], f"VCF {contig}:{pos}: REF and ALT share no base")
+            start, end, alt = (start + 1, end, alt[1:]) if first else (start, end - 1, alt[:-1])
+        edits[contig].append((start, end, alt))
+    used = 0
+    for bl in of_pair(run.blocks, pair):
+        seq, out, at, stop = a[bl["a_contig"]], [], bl["a_start"] - 1, bl["a_end"]
+        for start, end, alt in edits[bl["a_contig"]]:
+            if start < at or end > stop or (start == end and start in (bl["a_start"] - 1, stop)):
+                continue                                    # it belongs to another block: a block begins and ends with equal bases
+            out += [seq[at:start], alt]
+            at, used = end, used + 1
+        out.append(seq[at:stop])
+        want = b[bl["b_contig"]][bl["b_start"] - 1:bl["b_end"]]
+        need("".join(out) == (want if bl["strand"] == "+" else P.revcomp(want)), f"block {bl['block']}: A + VCF is not B")
+    need(used == len(records), f"{len(records) - used} VCF records are in no block")
+    return f"{len(records)} records"
+
+
+SUMMARY_COLUMNS = ["scope", "name", "value", "unit", "explanation"]
+
+
+def check_summary(run, pair):
+    """summary.tsv repeats the numbers of results.json, and its five groups of bases add up to the genome."""
+    with open(os.path.join(run.out, "t.summary.tsv"), encoding="utf-8", newline="") as f:
+        rows = [x.split("\t") for x in f.read().split("\n")]
+    need(rows[0] == SUMMARY_COLUMNS and rows.pop() == [""], "summary.tsv: wrong header, or no last line end")
+    need(all(len(r) == 5 and all(r) for r in rows), "summary.tsv: a row has an empty cell, or not 5 columns")
+    table = {(r[0], r[1]): r[2] for r in rows[1:]}
+    need(len(table) == len(rows) - 1, "summary.tsv: a name is used twice")
+    p, scope, same = run.json["pairs"][pair], f"pair {pair}", 0
+    need(table["all", "checksum"] == run.json["digest"], "summary.tsv has another checksum")
+    for name, key, scale in (("snps", "snps", 1), ("insertions", "ins", 1), ("deletions", "del", 1), ("inserted_bases", "insBases", 1), ("deleted_bases", "delBases", 1),
+                             ("ani", "ani", 1), ("shared_kmers", "sharedKmers", 1), ("jaccard", "jaccard", 1), ("blocks", "blocks", 1),
+                             (f"aligned_part_{pair[0]}", "afA", 100), (f"aligned_part_{pair[1]}", "afB", 100), ("aai", "aai", 1)):
+        text, want = table.get((scope, name), "-"), p[key]
+        need((text == "-") == (want is None) and (want is None or abs(float(text) - want * scale) < 1e-9), f"summary.tsv: {name} is {text}, results.json has {want}")
+        same += 1
+    for i, g in enumerate(run.json["genomes"]):
+        letter = "ABC"[i]
+        if letter in pair:
+            parts = [int(table[scope, f"bases_{kind}_{letter}"]) for kind in ("same", "different", "unknown", "in_indels", "unaligned")]
+            need(sum(parts) == int(table[f"genome {letter}", "length"]), f"summary.tsv: the five groups of genome {letter} give {sum(parts)} bases")
+    return f"{same} numbers are equal, {len(table)} numbers in the file"
 
 
 # ---------------------------------------------------------------- the data
@@ -566,6 +650,9 @@ class Tests:
     def json_pair(self, files):
         return check_json(self.e.good(files), "AB")
 
+    def summary_pair(self, files):
+        return check_summary(self.e.good(files), "AB")
+
     # ---- A-B and B-A
     def symmetry(self, files):
         x = self.e.good(files).json["pairs"]["AB"]
@@ -613,6 +700,8 @@ class Tests:
         p = run.json["pairs"]["AB"]
         need(p["mode"] == "proteins", f"mode is {p['mode']!r}, expected 'proteins'")
         need("snps" in p and p["snps"] is None, f"snps is {p.get('snps')!r}, expected null")
+        need(not read_vcf(os.path.join(run.out, "t.AB.vcf"))[0], "the VCF file has records, but these genomes are too different")
+        check_summary(run, "AB")
         check_accounting(run, "AB", *(P.read_fasta(f) for f in files))
         return f"mode proteins, snps null, all bases counted ({len(of_pair(run.variants, 'AB'))} rows in the variants table)"
 
@@ -691,7 +780,7 @@ class Tests:
     def refused(self, orders, names, reads=()):
         for files in orders:
             r = self.e.run(files, reads=reads)
-            need(not TRACE.search(r.err), f"stack trace on stderr: {first_line(r.err)}")
+            need(not TRACE.search(r.err), f"a crash on stderr: {first_line(r.err)}")
             need(r.code == 2, f"exit code {r.code}, expected 2 ({first_line(r.err)})")
             errors = [x for x in r.err.splitlines() if x.startswith("ERROR ")]
             need(len(errors) == 1, f"{len(errors)} lines start with 'ERROR ', expected 1")
@@ -788,6 +877,8 @@ def build(engine, data, full):
         t.add(f"planted, every base counted once ({label})", t.on_pair, check_accounting, c["files"], c["a"], c["b"])
         t.add(f"planted, each row correct ({label})", t.on_pair, check_rows, c["files"], c["a"], c["b"])
         t.add(f"planted, JSON = tables ({label})", t.json_pair, c["files"])
+        t.add(f"planted, A + VCF = B ({label})", t.on_pair, check_vcf, c["files"], c["a"], c["b"])
+        t.add(f"planted, summary = JSON ({label})", t.summary_pair, c["files"])
         t.add(f"planted, A-B against B-A ({label})", t.symmetry, c["files"])
 
     # real genomes
@@ -808,6 +899,8 @@ def build(engine, data, full):
         t.add(f"real pair, every base counted once ({label})", t.on_pair, check_accounting, [fa, fb], ga, gb)
         t.add(f"real pair, each row correct ({label})", t.on_pair, check_rows, [fa, fb], ga, gb)
         t.add(f"real pair, JSON = tables ({label})", t.json_pair, [fa, fb])
+        t.add(f"real pair, A + VCF = B ({label})", t.on_pair, check_vcf, [fa, fb], ga, gb)
+        t.add(f"real pair, summary = JSON ({label})", t.summary_pair, [fa, fb])
         t.add(f"real pair, A-B against B-A ({label})", t.symmetry, [fa, fb])
     t.add("three genomes = three pairs", t.three, [real[k][0] for k in ("168", "168 second assembly", "natto")])
 
@@ -981,12 +1074,9 @@ def main():
     ap.add_argument("--keep", metavar="DIR", help="keep all files in this folder")
     ap.add_argument("--jobs", type=int, default=0, help="programs at the same time (default 3)")
     ap.add_argument("--timeout", type=int, default=0, help="seconds for one run (default 120, with --full 900)")
-    ap.add_argument("--engine", default=shlex.join(["node", os.path.join(ROOT, "cli.mjs")]))
+    built.add_option(ap)
     arg = ap.parse_args()
-    command = shlex.split(arg.engine)
-    if not shutil.which(command[0]) or not all(os.path.exists(x) for x in command[1:]):
-        print(f"FAIL  the engine cannot be started: {arg.engine}")
-        return 1
+    command = built.command(arg.engine)
     if arg.keep:
         os.makedirs(arg.keep, exist_ok=True)
     work = tempfile.mkdtemp(prefix="genome_tests_", dir=arg.keep)

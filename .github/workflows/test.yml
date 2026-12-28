@@ -1,4 +1,5 @@
-# At every push: build the zips, then unpack and test them on real Windows, Mac and Linux machines.
+# At every push: build one program for each system, put it into its zip, then unpack the same zips on real Windows, Mac
+# and Linux machines and test the programs that are inside. So the tested files are the files that students download.
 # For a version tag (v1.0.0): if every test passed, put the zips and their SHA-256 on the Releases page.
 name: Build and test
 on: [push, pull_request]
@@ -7,18 +8,60 @@ permissions:
 
 jobs:
   build:
-    name: Build the zips
-    runs-on: ubuntu-24.04
+    name: Build for ${{ matrix.system }}
+    runs-on: ${{ matrix.machine }}
+    container: ${{ matrix.container }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Linux: built on an old system (Ubuntu 22.04), so that the program also starts on newer ones.
+          - { system: linux, machine: ubuntu-24.04, container: 'ubuntu:22.04@sha256:f8094bc50f643efc04935a4bc01e4050c7e117cfaefc6653c8215aa876f7762f', program: build/3GZ, options: -G Ninja -DCMAKE_C_COMPILER=gcc-12 -DCMAKE_CXX_COMPILER=g++-12 }
+          - { system: windows, machine: windows-2025, container: '', program: build/Release/3GZ.exe, options: -A x64 }
+          - { system: mac, machine: macos-26, container: '', program: build/3GZ.app, options: -G Ninja }
+    defaults:
+      run: { shell: bash }
     steps:
+      - if: matrix.system == 'linux'
+        name: Compiler and libraries
+        run: |
+          apt-get update -q
+          DEBIAN_FRONTEND=noninteractive apt-get install -qy --no-install-recommends ca-certificates git gcc-12 g++-12 binutils pkg-config python3 python3-pip \
+            libx11-dev libxext-dev libxft-dev libxinerama-dev libxcursor-dev libxfixes-dev libxrender-dev libfontconfig-dev libfreetype-dev
+          printf '%s\n' 'cmake==3.31.6 --hash=sha256:1c8b05df0602365da91ee6a3336fe57525b137706c4ab5675498f662ae1dbcec' \
+            'ninja==1.13.0 --hash=sha256:fb46acf6b93b8dd0322adc3a4945452a4e774b75b91293bafcc7b7f8e6517dfa' > tools.txt
+          pip3 install --only-binary :all: --require-hashes -r tools.txt
+          rm tools.txt
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with: { node-version: 24 }
-      - run: node build.mjs && node package.mjs
+      - name: Build
+        run: |
+          cmake -S . -B build ${{ matrix.options }}
+          cmake --build build --config Release --target 3GZ --parallel 4
+      - name: The program needs nothing that must be installed
+        run: |
+          stop() { echo "::error::$1"; exit 1; }
+          case "${{ matrix.system }}" in
+            linux)
+              objdump -p "${{ matrix.program }}" | grep NEEDED | tee needed.txt
+              if grep -vE ' (lib(X11\.so\.6|fontconfig\.so\.1|freetype\.so\.6|c\.so\.6|m\.so\.6)|ld-linux-x86-64\.so\.2)$' needed.txt; then stop "3GZ needs a library that not every Linux desktop has"; fi
+              newest=$(objdump -T "${{ matrix.program }}" | grep -oE 'GLIBC_[0-9.]+' | sort -Vu | tail -1); echo "$newest"
+              test "$(printf '%s\n' GLIBC_2.35 "$newest" | sort -V | tail -1)" = GLIBC_2.35 || stop "3GZ needs a newer Linux than Ubuntu 22.04" ;;
+            windows)
+              if grep -aioE '(vcruntime|msvcp|concrt)[0-9_]*\.dll' "${{ matrix.program }}"; then stop "3GZ needs a DLL that must be installed"; fi ;;
+            mac)
+              lipo "${{ matrix.program }}/Contents/MacOS/3GZ" -verify_arch arm64 x86_64
+              otool -L "${{ matrix.program }}/Contents/MacOS/3GZ" | tee needed.txt
+              if grep -E '^[[:space:]]' needed.txt | grep -vE '^[[:space:]]+(/usr/lib/|/System/Library/)'; then stop "3GZ needs a library that macOS does not have"; fi
+              codesign --verify --strict --verbose=2 "${{ matrix.program }}" ;;
+          esac
+      - name: Put it into the zip
+        run: ${{ matrix.system == 'windows' && 'python' || 'python3' }} packaging/package.py ${{ matrix.system }} ${{ matrix.program }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with: { name: release, path: release/, if-no-files-found: error }
+        with: { name: 'zip-${{ matrix.system }}', path: 'release/3GZ-${{ matrix.system }}.zip', if-no-files-found: error }
 
   engine:
-    name: Engine, ${{ matrix.system }}
+    name: Test, ${{ matrix.system }}
     needs: build
     runs-on: ${{ matrix.machine }}
     timeout-minutes: 60
@@ -26,76 +69,131 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { system: Windows 11 (ARM), machine: windows-11-arm, zip: windows, browsers: edge chrome firefox }
-          - { system: Windows Server 2025 (Intel/AMD), machine: windows-2025, zip: windows, browsers: edge chrome firefox }
-          - { system: Mac Apple Silicon, machine: macos-26, zip: mac, browsers: safari chrome firefox }
-          - { system: Mac Intel, machine: macos-26-intel, zip: mac, browsers: safari chrome firefox }
-          - { system: Linux, machine: ubuntu-24.04, zip: linux, browsers: chrome firefox }
+          - { system: Windows 11 (ARM), machine: windows-11-arm, zip: windows, program: 3GZ.exe, browsers: edge chrome firefox }
+          - { system: Windows Server 2025 (Intel/AMD), machine: windows-2025, zip: windows, program: 3GZ.exe, browsers: edge chrome firefox }
+          - { system: Mac Apple Silicon, machine: macos-26, zip: mac, program: 3GZ.app/Contents/MacOS/3GZ, browsers: safari chrome firefox }
+          - { system: Mac Intel, machine: macos-26-intel, zip: mac, program: 3GZ.app/Contents/MacOS/3GZ, browsers: safari chrome firefox }
+          - { system: Ubuntu 24.04, machine: ubuntu-24.04, zip: linux, program: 3GZ, browsers: chrome firefox }
+          - { system: Ubuntu 26.04, machine: ubuntu-26.04, zip: linux, program: 3GZ, browsers: chrome firefox }
+    env: &program
+      PROGRAM: unpacked/my folder/${{ matrix.program }}
     defaults: &shell
       run: { shell: bash }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with: { node-version: 24 }
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with: { python-version: '3.13' }
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with: { name: release, path: from-build }
-      - name: This machine builds the same files, byte by byte
-        run: node build.mjs && node package.mjs && diff from-build/SHA256SUMS.txt release/SHA256SUMS.txt
-      - name: Same result checksum
-        run: node tests/same_result.mjs
-      - name: Cases from the code review
-        run: python tests/review_cases.py
+        with: { name: 'zip-${{ matrix.zip }}', path: from-build }
+      - &unpack
+        name: Unpack the zip with the tool of this system
+        run: |
+          mkdir -p "unpacked/my folder"
+          case "${{ matrix.zip }}" in
+            windows) powershell -NoProfile -Command "Expand-Archive -Path from-build/3GZ-windows.zip -DestinationPath 'unpacked/my folder'" ;;
+            mac) ditto -x -k from-build/3GZ-mac.zip "unpacked/my folder"; codesign --verify --strict "unpacked/my folder/3GZ.app" ;;
+            linux) unzip -q from-build/3GZ-linux.zip -d "unpacked/my folder" ;;
+          esac
+          ls -l "unpacked/my folder"
+          test -s "unpacked/my folder/READ-ME-FIRST.txt" && test -s "unpacked/my folder/LICENCE.txt"
+          "$PROGRAM" --version
+      - name: The same result on every machine
+        run: python tests/same_result.py --engine "$PROGRAM"
+      - name: Cases from the code reviews
+        run: python tests/review_cases.py --engine "$PROGRAM"
+      - name: Options, output files, VCF, exit codes
+        run: python tests/command_cases.py --engine "$PROGRAM"
+      - name: 1, 2, 3 and 8 threads give the same bytes
+        run: python tests/threads.py --engine "$PROGRAM"
       - name: Planted changes, whole genomes
-        run: python tests/run_tests.py --full --jobs 3
+        run: python tests/run_tests.py --full --jobs 3 --engine "$PROGRAM"
+      - name: The window
+        timeout-minutes: 15
+        run: |
+          start=(); if [ "${{ matrix.zip }}" = linux ]; then command -v xvfb-run || { sudo apt-get update -q; sudo apt-get install -qy xvfb; }; start=(xvfb-run -a -s '-screen 0 1280x900x24'); fi
+          "${start[@]}" "$PROGRAM" --window-test pictures
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: 'window-${{ matrix.machine }}', path: 'pictures/*.png' }
 
-  browser:
-    name: Browsers, ${{ matrix.system }}
+  report:
+    name: Report in browsers, ${{ matrix.system }}
     needs: build
     runs-on: ${{ matrix.machine }}
     timeout-minutes: 45
     strategy: *systems
+    env: *program
     defaults: *shell
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with: { node-version: 24 }
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with: { name: release, path: from-build }
-      - name: Unpack the zip with the tool of this system
+        with: { name: 'zip-${{ matrix.zip }}', path: from-build }
+      - *unpack
+      - name: Make three reports
         run: |
-          mkdir -p "unpacked/my folder"
-          case "${{ matrix.zip }}" in
-            windows) powershell -NoProfile -Command "Expand-Archive -Path from-build/3GZ-windows.zip -DestinationPath 'unpacked/my folder'" ;;
-            mac) ditto -x -k from-build/3GZ-mac.zip "unpacked/my folder" ;;
-            linux) unzip -q from-build/3GZ-linux.zip -d "unpacked/my folder" ;;
-          esac
-          ls -l "unpacked/my folder"
+          "$PROGRAM" --example --html "unpacked/my folder/example.html"
+          cd tests/browser
+          "../../$PROGRAM" a.fna b.fna --reads-a a.fastq.gz --reads-b b.fastq.gz --html "../../unpacked/my folder/reads.html"
+          cd ../genomes
+          "../../$PROGRAM" GCF_000011465.1.fna.gz GCF_047497115.1.fna.gz GCF_000011485.1.fna.gz --html "../../unpacked/my folder/mixed.html"
       - if: matrix.zip == 'mac'
+        timeout-minutes: 3
         run: sudo safaridriver --enable
-      - name: Use 3GZ in each browser
+      - name: Open the reports in each browser
         run: |
           failed=0
           for browser in ${{ matrix.browsers }}; do
-            echo "::group::$browser"; node tests/browser_test.mjs $browser "unpacked/my folder/3GZ.html" || { failed=1; echo "::error::$browser failed"; }; echo "::endgroup::"
+            echo "::group::$browser"
+            code=0; node tests/report_test.mjs $browser "example=unpacked/my folder/example.html" "reads=unpacked/my folder/reads.html" "mixed=unpacked/my folder/mixed.html" || code=$?
+            echo "::endgroup::"
+            # Safari often cannot start on the Intel Macs of GitHub. Then the test says so. It is not a success.
+            if [ $code = 3 ] && [ $browser = safari ] && [ "${{ matrix.machine }}" = macos-26-intel ]; then echo "::warning::NOT TESTED: Safari did not start on this machine"
+            elif [ $code != 0 ]; then failed=1; echo "::error::$browser failed"; fi
           done
           exit $failed
+
+  sanitizers:
+    name: Search for mistakes in ${{ matrix.what }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { what: memory, sanitize: 'address,undefined' }
+          - { what: threads, sanitize: thread }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: |
+          sudo apt-get update -q
+          sudo apt-get install -qy ninja-build libx11-dev libxext-dev libxft-dev libxinerama-dev libxcursor-dev libxfixes-dev libxrender-dev libfontconfig-dev
+          cmake -S . -B build -G Ninja -DSANITIZE=${{ matrix.sanitize }} -DCMAKE_C_COMPILER=gcc-14 -DCMAKE_CXX_COMPILER=g++-14
+          cmake --build build --target 3GZ
+      - run: |
+          # The address of the memory must not be random: the thread sanitizer cannot work with that.
+          engine="setarch -R $PWD/build/3GZ"
+          python3 tests/review_cases.py --engine "$engine"
+          python3 tests/command_cases.py --engine "$engine"
+          python3 tests/threads.py --quick --engine "$engine"
+          python3 tests/run_tests.py --quick --jobs 2 --engine "$engine" --timeout 900
 
   release:
     name: Put the zips on the Releases page
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [engine, browser]
+    needs: [engine, report, sanitizers]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with: { name: release, path: release }
+        with: { pattern: zip-*, path: release, merge-multiple: true }
       - name: The tag and 3GZ have the same version
-        run: grep -q "VERSION = '${GITHUB_REF_NAME#v}'" src/config.js
+        run: grep -q "VERSION = \"${GITHUB_REF_NAME#v}\"" engine/settings.hpp
       - run: |
+          python3 packaging/package.py
           { cat docs/RELEASE.md; echo; echo '```'; cat release/SHA256SUMS.txt; echo '```'; } > notes.md
           gh release create "$GITHUB_REF_NAME" release/3GZ-windows.zip release/3GZ-mac.zip release/3GZ-linux.zip release/SHA256SUMS.txt --verify-tag --title "3GZ ${GITHUB_REF_NAME#v}" --notes-file notes.md
         env:

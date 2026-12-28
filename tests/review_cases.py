@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Small cases from the independent code review. Each one was a real mistake in an earlier version.
-    python3 tests/review_cases.py          (about 15 seconds; needs Node.js)"""
+    python3 tests/review_cases.py [--engine COMMAND]"""
 import csv, json, os, random, subprocess, sys, tempfile, gzip
+import built
+ENGINE = built.options(__doc__).engine
 HERE = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.dirname(HERE)
 R = random.Random(11); bad = 0
 dna = lambda n: ''.join(R.choice('ACGT') for _ in range(n))
@@ -13,7 +15,7 @@ def run(*genomes, reads=None, extra=()):
         files = []
         for i, g in enumerate(genomes):
             files.append(f'{d}/{i}.fna'); open(files[-1], 'w').write(f'>c{i}\n{g}\n')
-        args = ['node', f'{ROOT}/cli.mjs', *files, '--json', f'{d}/o.json', '--tsv', f'{d}/o', *extra]
+        args = [*ENGINE, *files, '--json', f'{d}/o.json', '--tsv', f'{d}/o', *extra]
         if reads: open(f'{d}/r.fq', 'w').write(reads); args += ['--reads-a', f'{d}/r.fq']
         p = subprocess.run(args, capture_output=True, text=True)
         if p.returncode: return p, None, None, None
@@ -78,11 +80,11 @@ for name, x, y in (('N in A', codon_n, snp(a)), ('N in B', a, snp(codon_n))):
 fq = lambda ch: ''.join(f'@r{i}\n{g[i * 50:i * 50 + 150]}\n+\n{ch * 150}\n' for i in range(590))
 p, j, *_ = run(g, g, reads=fq('I')); check('reads that are all Q40: no Phred+64 warning', all(w['code'] != 'phred64' for w in j['warnings']), j['warnings'])
 p, j, *_ = run(g, g, reads=fq('h')); check('old Illumina qualities: Phred+64 warning', any(w['code'] == 'phred64' for w in j['warnings']), j['warnings'])
-p, *_ = run(g, g, extra=('--html', '/no/such/folder/x.html')); check('missing output folder: a clear message', p.returncode == 2 and p.stderr.startswith('ERROR') and ' at ' not in p.stderr, p.stderr[:200])
+p, *_ = run(g, g, extra=('--html', '/no/such/folder/x.html')); check('missing output folder: a clear message', p.returncode == 2 and p.stderr.startswith('ERROR') and p.stderr.count('\n') == 1, p.stderr[:200])
 _, j, *_ = run(g[:3000], g); check('a small genome inside a large one is compared base by base', j['pairs']['AB']['mode'] == 'letters', j['pairs']['AB']['mode'])
 def refuse(name, words, *args):
-    p = subprocess.run(['node', f'{ROOT}/cli.mjs', *args], capture_output=True, text=True)
-    check(name, p.returncode == 2 and p.stderr.startswith('ERROR') and words in p.stderr and '\n    at ' not in p.stderr, p.stderr[:200])
+    p = subprocess.run([*ENGINE, *args], capture_output=True, text=True)
+    check(name, p.returncode == 2 and p.stderr.startswith('ERROR') and words in p.stderr and p.stderr.count('\n') == 1, p.stderr[:200])
 with tempfile.TemporaryDirectory() as d:
     f = f'{d}/a.fna'; open(f, 'w').write(f'>c\n{g}\n'); r = f'{d}/r.fq'; open(r, 'w').write(fq('I'))
     refuse('the output file is a folder: a clear message', 'cannot be written', f, f, '--json', d)
@@ -92,5 +94,5 @@ with tempfile.TemporaryDirectory() as d:
     m = f'{d}/m.fq'; open(m, 'w', newline='').write(fq('I').replace('\n', '\r')); refuse('reads with very old line ends', 'line ends', f, f, '--reads-a', m)
     z = f'{d}/z.fna.gz'; open(z, 'wb').write(gzip.compress(gzip.compress(open(f, 'rb').read()))); refuse('gzip inside gzip', 'compressed twice', z, f)
     j2 = f'{d}/two.fna'; open(j2, 'w').write(f'>c\n{g[:9000]}>d\n{g[9000:]}\n')
-    p = subprocess.run(['node', f'{ROOT}/cli.mjs', j2, f], capture_output=True, text=True); check('">" inside a line: a warning', p.returncode == 0 and 'middle of a line' in p.stderr, p.stderr[:200])
+    p = subprocess.run([*ENGINE, j2, f], capture_output=True, text=True); check('">" inside a line: a warning', p.returncode == 0 and 'middle of a line' in p.stderr, p.stderr[:200])
 print('\nAll passed.' if not bad else f'\n{bad} FAILED'); sys.exit(bool(bad))

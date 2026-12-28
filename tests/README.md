@@ -1,11 +1,54 @@
 # Tests
 
-    python3 tests/run_tests.py --quick     # slices, plus one pair of whole genomes
-    python3 tests/run_tests.py --full      # whole genomes as well
+## Build 3GZ first
+
+    cmake -S . -B build
+    cmake --build build --config Release --parallel
+
+You need CMake 3.24 or newer and a C++20 compiler: Visual Studio 2022 or newer, Xcode 15 or newer, or GCC 12 or
+newer. On Ubuntu and Debian you also need these packages:
+
+    sudo apt install build-essential cmake libx11-dev libxext-dev libxft-dev libxinerama-dev libxcursor-dev \
+                     libxfixes-dev libxrender-dev libfontconfig-dev
+
+CMake downloads FLTK, the library for the window, and tests its checksum. Without internet, unpack FLTK 1.4.5
+yourself and add `-DFETCHCONTENT_SOURCE_DIR_FLTK=/path/to/fltk-1.4.5`.
+
+## Run the tests
+
+You need Python 3.10 or newer, and nothing else. Every test uses the newest 3GZ in `build/`. To test another one,
+add `--engine path/to/3GZ`.
+
+| Command | What it does |
+|---|---|
+| `python3 tests/same_result.py` | The example, a small pair with reads and three genomes of which one is too different give the checksums in `tests/expected.json`: the checksum of the result and of each JSON, TSV and VCF file. They are the same on every system. |
+| `python3 tests/review_cases.py` | 36 small cases. Each one was a mistake in an earlier version. |
+| `python3 tests/command_cases.py` | Options, output files, VCF, summary, exit codes, file names in other languages, a full disk. |
+| `python3 tests/threads.py` | 1, 2, 3 and 8 threads, and repeated runs, give the same bytes in every file. |
+| `python3 tests/run_tests.py --quick` | Planted changes in slices, plus one pair of whole genomes. |
+| `python3 tests/run_tests.py --full` | Whole genomes as well. |
+| `build/3GZ --window-test pictures` | Uses the buttons of the real window, and saves pictures of it. It needs a screen. |
+| `python3 tests/old_and_new.py` | 3GZ gives the same numbers as its old version in JavaScript. It needs Node.js. |
+| `node tests/report_test.mjs chrome example=report.html` | Opens a report of the example in a real browser, shows every pair, and opens every explanation. Also edge, firefox and safari. It needs Node.js 20 and the driver of the browser. |
+
+To make your own test genome with known changes:
+
     python3 tests/plant.py examples/Bsubtilis_168.fna.gz --start 1000001 --seed 7 --out my_test
 
-You need Python 3 and Node.js. The tests were written from `docs/CONTRACT.md` only. The author did
-not read the engine. They are in another language, so the same mistake is less likely twice.
+To search for mistakes in memory or in threads, make a second build and give it to the tests:
+
+    cmake -S . -B build/memory -DSANITIZE=address,undefined
+    cmake -S . -B build/race -DSANITIZE=thread
+    python3 tests/run_tests.py --quick --engine "setarch -R build/race/3GZ"
+
+GitHub runs these tests at every push (`.github/workflows/test.yml`), on Windows, Mac and Linux, but not
+`old_and_new.py`. It tests the programs inside the zips: the same files that students download.
+
+## What run_tests.py checks
+
+These tests were written from `docs/CONTRACT.md` only, by an author who did not read the engine. They are in another
+language than 3GZ, so the same mistake is less likely twice. The tests of the VCF file and of the summary came later.
+Their author knew the code that writes these files, so these two are less independent.
 
 | Test | What a PASS proves |
 |---|---|
@@ -14,8 +57,9 @@ not read the engine. They are in another language, so the same mistake is less l
 | planted, other zones | In hard places (repeats, contig ends, runs of one letter, changes close together) a change can be missed, but never in silence: the place is flagged or reported as not aligned. |
 | planted, large changes | One inversion, one moved piece, and insertions and deletions of 500 and 5000 bases are reported. |
 | replay | A + the reported changes = B, letter by letter, in every block. A wrong or forgotten change inside a block breaks this. |
+| A + VCF = B | The same test with the VCF file alone. So another program that reads this file gets the right changes. |
 | every base counted once | Blocks + segments cover both genomes, with no gap and no overlap. |
-| each row / JSON = tables | Letters, positions and left-alignment are right. The totals are the sums of the rows. |
+| each row / JSON = tables / summary = JSON | Letters, positions and left-alignment are right. The totals are the sums of the rows. The five groups of bases in the summary add up to the length of the genome. |
 | A-B against B-A, three genomes, digest | The order of the files, a third genome, the file names, the time zone and the language of the computer do not change the result. |
 | MED4 - MIT9313 | Genomes that are too different get no SNP count. |
 | reads | Simulated reads (40x, 0.5% error). They do not support 10 errors that we planted in assembly A, and they support 40 true differences. An error inside a repeat is not called supported. Swapped reads and reads of another genome give a warning. |
@@ -24,27 +68,22 @@ not read the engine. They are in another language, so the same mistake is less l
 **What the tests do NOT prove**
 
 - Read evidence on real reads. Our reads are simulated: even depth, only wrong letters, no contamination.
-- The `effect` column (synonymous, missense...). Only the words, and that they fit the length, are tested.
+- The `effect` column (synonymous, missense...). Only the words, and that they fit the length, are tested here.
+  `old_and_new.py` shows that they are the same as in the old version.
 - That each reported change is real biology. The tests compare files, not cells.
 - That blocks are the best possible ones. Replay also passes with other correct block borders.
-- The exact values of `ani`, `jaccard`, `sharedKmers`, `kmerDepth`, `seen`, `qv` and the protein results. Only the 100% case is tested.
+- The exact values of `ani`, `jaccard`, `sharedKmers`, `kmerDepth`, `seen`, `qv` and the protein results. Only the
+  100% case is tested here, and `old_and_new.py` compares them with the old version.
 - `caution` mode, and most numbers in the HTML report.
-- Comparison with an independent tool such as MUMmer. That is a separate check.
+- Comparison with an independent tool such as MUMmer. That is a separate check: see `docs/VALIDATION.md`.
 - All genomes. The data is *B. subtilis* and *Prochlorococcus* only. The planted changes are random, real evolution is not.
 
-## The other tests
+## If the checksums change
 
-    python3 tests/review_cases.py                        # 36 small cases from the code reviews (15 seconds)
-    node tests/same_result.mjs                           # the result checksums in tests/expected.json
-    node tests/browser_test.mjs chrome dist/3GZ.html     # 3GZ in a real browser, needs its driver
-
-`browser_test.mjs` works with chrome, edge, firefox and safari. It chooses files, runs the example, stops a
-run, saves a report and opens the saved report again. `tests/browser/` has its small simulated files.
-
-If you change the engine or a setting, the checksums change. Then look at the numbers first, and write the
-new checksums into `tests/expected.json` only if you can explain the change.
+If you change the engine or a setting, the checksums change. Then look at the numbers first. Run
+`python3 tests/same_result.py --write` only if you can explain the change.
 
 ## Test data
 
-`tests/genomes/` has three *Prochlorococcus marinus* genomes from NCBI: GCF_000011465.1 (MED4),
-GCF_047497115.1 (another assembly of MED4) and GCF_000011485.1 (MIT9313).
+`tests/browser/` has two small simulated genomes with reads. `tests/genomes/` has three *Prochlorococcus marinus*
+genomes from NCBI: GCF_000011465.1 (MED4), GCF_047497115.1 (another assembly of MED4) and GCF_000011485.1 (MIT9313).
