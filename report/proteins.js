@@ -1,6 +1,6 @@
 // proteins.js - level 7: the predicted proteins, their partners, and what the differences do to them.
 PARTS.proteins = R => {
-  const { G, labels, three, pairNames, openPairs, genome, seqOf, orfsOf, once, P, D, isOpen, badge, pairBadges, inside, alone, changes, changedGenes, sameProteins, silent, xOf, where, cell, strandSign, binPlace, goTo, goFrom, TYPE_WORDS, zoneWords, amino, cite,
+  const { G, labels, three, pairNames, openPairs, genome, seqOf, orfsOf, once, P, D, known, isOpen, badge, pairBadges, inside, alone, changes, changedGenes, sameProteins, silent, xOf, where, cell, strandSign, binPlace, goTo, goFrom, TYPE_WORDS, zoneWords, amino, cite,
     figure, noGraph, panel, none, together, forEqual, pairTables, table, saveTable, wideTable, fastaButton, listenFasta, method, section } = R;
   const tag = k => (three ? k : ''), aaOf = o => (o.end - o.start) / 3 - 1, FEW = 20;     // fewer SNPs or indels in genes cannot show a pattern: the same limit as in the engine (R::fewest)
 
@@ -116,9 +116,9 @@ PARTS.proteins = R => {
     });
   };
   const allEffects = () => {
-    const list = openPairs.filter(k => D(k).variants.length), used = EFFECT.map((_, i) => i).filter(i => list.some(k => P(k).byEffect[i])), name = i => cap(EFFECT[i].replace('outside ORFs', 'outside genes'));
+    const list = openPairs.filter(k => known(k).length), used = EFFECT.map((_, i) => i).filter(i => list.some(k => P(k).byEffect[i])), name = i => cap(EFFECT[i].replace('outside ORFs', 'outside genes'));
     if (!list.length) return noGraph('fig-effects', 'Effects of all differences', 'There is no SNP and no indel. So no predicted protein has changed.');
-    const all = k => D(k).variants.length;
+    const all = k => known(k).length;
     return figure('fig-effects', `Effects of all differences: ${cap(forEqual(k => pct(P(k).byEffect[0] / all(k), 1), list))} are outside of genes`, `Part of all SNPs and indels. Grey does not change a protein. Plum changes a protein, or may change it.${used.length < EFFECT.length - 1 ? ' Effects that do not occur are left out.' : ''}`,
       pairRows({ label: 'Effects on the predicted proteins', labelWidth: 126, valueWidth: 116, H: three ? 19 : 22, groups: used.map(i => ({ label: name(i), bars: list.map(k => ({ pair: tag(k), value: P(k).byEffect[i] / all(k), words: `${pct(P(k).byEffect[i] / all(k), 1)} (${num(P(k).byEffect[i])})`, fill: i < 2 || i === 9 ? COLOR.path : COLOR.diff, tip: `${k[0]} and ${k[1]}, ${name(i).toLowerCase()}: ${num(P(k).byEffect[i])} of ${num(all(k))}` })) })) }),
       'effects', [['Effect', ...list.flatMap(k => [`${pairBadges(k)} differences`, `${pairBadges(k)} part`])], EFFECT.map((_, i) => [name(i), ...list.flatMap(k => [num(P(k).byEffect[i]), pct(P(k).byEffect[i] / all(k), 1)])])], { panels: false });

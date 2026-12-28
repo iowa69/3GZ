@@ -39,7 +39,7 @@ PARTS.answer = R => {
 };
 
 PARTS['all-results'] = R => {
-  const { results, G, labels, three, once, pairNames, genome, seqOf, orfsOf, P, D, isOpen, conclusion, badge, pairBadges, masks, skew, events, contigs, gaps, changes, sameProteins, snpRate, rateText, gcText, where, goFrom, cite, figure, noGraph, together, panel, table, saveTable, tableBlock, more } = R;
+  const { results, G, labels, three, once, pairNames, genome, seqOf, orfsOf, P, D, isOpen, conclusion, badge, pairBadges, masks, skew, events, contigs, gaps, gapRows, changes, sameProteins, snpRate, rateText, gcText, where, goFrom, cite, figure, noGraph, together, panel, table, saveTable, tableBlock, more } = R;
   const none = '<span class="none">not given</span>', t = results.three, reads = G.some(g => g.reads);
   const LEVELS = { size: ['1', 'Level 1: size and composition'], kmers: ['2', 'Level 2: shared k-mers'], synteny: ['3', 'Level 3: synteny'], landscape: ['4', 'Level 4: zoom to one base'], events: ['5', 'Level 5: structural differences'], letters: ['6', 'Level 6: SNPs and indels'], proteins: ['7', 'Level 7: proteins'], reads: ['R', 'Reads'], three: ['T', 'Three genomes together'] };
 
@@ -56,7 +56,7 @@ PARTS['all-results'] = R => {
     ['synteny', 'Blocks', p => num(p.blocks)], ['synteny', 'Inverted, moved', p => `${num(p.inverted)}, ${num(p.moved)}`],
     ['landscape', 'SNPs per 1,000 aligned bases', p => rateText(snpRate(p)), '', false, false], ['landscape', 'Longest stretch without a difference', (p, k) => (gaps(k).free.length ? many(gaps(k).free.length, 'base') : 'none'), '', false, false],
     ['events', 'Largest piece', (p, k) => (events(k).length ? many(events(k)[0].length, 'base') : 'none'), '', false, false],
-    ['letters', 'Transitions / transversions', p => (p.transversions ? `${fix(p.transitions / p.transversions)} (${num(p.transitions)} / ${num(p.transversions)})` : `${num(p.transitions)} / 0`), '', false, false], ['letters', 'Insertions', p => `${num(p.ins)} (${many(p.insBases, 'base')})`, 'extra bases in the second genome', false, false], ['letters', 'Deletions', p => `${num(p.del)} (${many(p.delBases, 'base')})`, 'extra bases in the first genome', false, false],
+    ['letters', 'Transitions / transversions', p => (p.transversions ? `${fix(p.transitions / p.transversions)} (${num(p.transitions)} / ${num(p.transversions)})` : `${num(p.transitions)} / 0`), '', false, false], ['letters', 'Insertions', p => `${num(p.ins)} (${many(p.insBases, 'base')})`, 'extra bases in the second genome', false, false], ['letters', 'Deletions', p => `${num(p.del)} (${many(p.delBases, 'base')})`, 'extra bases in the first genome', false, false], ...gapRows((words, of, note) => ['letters', words, of, note, false, false]),
     ['proteins', 'Protein identity (AAI)', p => (p.aai === null ? 'not available' : identityText(p.aai))], ['proteins', 'Protein pairs', p => num(p.proteinPairs)], ['proteins', 'Protein pairs, exactly the same', (p, k) => num(sameProteins(k).whole)], ['proteins', 'Changed amino acids', p => num(p.byEffect[2]), 'missense SNPs', false, false], ['proteins', 'New stop codons, frameshifts', (p, k) => `${num(changes(k).stops)}, ${num(p.byEffect[6])}`, '', false, false],
     ...(reads ? [['reads', 'Differences that the reads contradict', (p, k) => [...k].filter(l => p.reads?.[l]).map(l => `${num(p.reads[l].contradicted)} (reads of ${l})`).join('<br>') || 'not tested']] : [])];
   const valueOf = (row, k) => (row[5] === false && !isOpen(k) ? none : row[2](P(k), k));
@@ -150,7 +150,7 @@ PARTS['all-results'] = R => {
 };
 
 PARTS.chain = R => {
-  const { results, G, labels, three, pairNames, genome, P, D, isOpen, badge, pairBadges, events, sameProteins, conclusion, voices, sentences, sameOnce, say, speech } = R, steps = conclusion.chain.filter(q => q.id !== 'answer'), last = conclusion.chain.find(q => q.id === 'answer'), t = results.three;
+  const { results, G, labels, three, pairNames, genome, P, known, isOpen, badge, pairBadges, events, sameProteins, conclusion, voices, sentences, sameOnce, say, speech } = R, steps = conclusion.chain.filter(q => q.id !== 'answer'), last = conclusion.chain.find(q => q.id === 'answer'), t = results.three;
   // The short answer: "brief" of the engine, else the first sentence of "means" for each pair, without the source in brackets
   const plain = words => String(words).replace(/ \([^()]*\d{4}[a-z]?\)/g, '').replace(/ \((?:\d[^(),]*), [^()]*\d{4}\)/g, '');
   // Step 3 asks for the order, and step 6 for the certainty. There the answer is the sentence with this word, also if it stands in "seen".
@@ -175,7 +175,7 @@ PARTS.chain = R => {
   // The most important number of each step, for each genome or pair: { name, cells: [{ to, value, bars: [[part of the full width, fill]] }] }
   const ofG = (f, max) => G.map(g => ({ to: badge(g.label), value: num(f(g)), bars: [[f(g) / Math.max(1, max), g.label]] })), closed = { value: 'not counted', bars: [] };
   const ofP = f => pairNames.map(k => ({ to: pairBadges(k), ...f(P(k), k) })), count = f => { const of = k => (isOpen(k) ? f(P(k), k) : 0), max = Math.max(1, ...pairNames.map(of)); return ofP((p, k) => (isOpen(k) ? { value: num(of(k)), bars: [[of(k) / max]] } : closed)); };
-  const hard = k => { const list = D(k).variants.filter(v => v.type === SNP || v.length < S.largeEvent); return [list.filter(v => v.zone & (ZONE.repeat | ZONE.contig_end | ZONE.homopolymer)).length, list.length]; }, part = (n, all) => ({ value: `${num(n)} of ${num(all)}`, bars: [[all ? n / all : 0]] });
+  const hard = k => { const list = known(k).filter(v => v.type === SNP || v.length < S.largeEvent); return [list.filter(v => v.zone & (ZONE.repeat | ZONE.contig_end | ZONE.homopolymer)).length, list.length]; }, part = (n, all) => ({ value: `${num(n)} of ${num(all)}`, bars: [[all ? n / all : 0]] });
   const VALUES = {
     size: () => ['Length in bases', ofG(g => g.length, Math.max(...G.map(g => g.length)))],
     kmers: () => ['Jaccard index of the 21-mers (full bar = 1)', ofP(p => ({ value: correlationText(p.jaccard), bars: [[p.jaccard]] }))],

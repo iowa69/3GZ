@@ -2,7 +2,7 @@
 // The pairs can have very different numbers of SNPs. So the graphs show parts in percent on one scale, with the counts in
 // words, a dashed line for chance alone, and a white bar if there are too few SNPs or indels to judge.
 PARTS.letters = R => {
-  const { three, openPairs, seqOf, P, D, pairBadges, changes, classes, snpRate, rateText, where, cell, goTo, effectWords, TYPE_WORDS, zoneWords, cite,
+  const { three, openPairs, seqOf, P, D, known, gapRows, pairBadges, changes, classes, snpRate, rateText, where, cell, goTo, effectWords, TYPE_WORDS, zoneWords, cite,
     figure, noGraph, panel, none, together, forEqual, pairTables, wideTable, downloads, method, section, small } = R;
   const SHADES = ['#F7E3EC', '#E2A9C3', '#B44A7D', '#7A0A45'], noSnp = k => `There is no SNP between ${k[0]} and ${k[1]}.`, tag = k => (three ? k : '');
   const FEW = { kinds: 100, codon: 50, indels: 50 };        // below these numbers chance alone changes the parts a lot (our choice)
@@ -28,10 +28,10 @@ PARTS.letters = R => {
       [['Base in the first genome', 'to A', 'to C', 'to G', 'to T'], [0, 1, 2, 3].map(r => ['ACGT'[r], ...[0, 1, 2, 3].map(c => (r === c ? '-' : num(p.snpsByChange[r * 4 + c])))])]);
   });
   const lettersTable = () => {
-    const row = (name, pair, note) => ({ name, pair, note }), sure = k => D(k).variants.filter(v => !v.zone).length, codon = i => (p, k) => { const c = changes(k).codon; return sumOf(c) ? `${num(c[i])} (${pct(c[i] / sumOf(c), 1)})` : '-'; }, frame = place => (p, k) => { const [keep, shift] = changes(k).frame[place]; return keep + shift ? `${num(keep)} of ${num(keep + shift)} (${pct(keep / (keep + shift), 1)})` : '-'; };
+    const row = (name, pair, note) => ({ name, pair, note }), sure = k => known(k).filter(v => !v.zone).length, codon = i => (p, k) => { const c = changes(k).codon; return sumOf(c) ? `${num(c[i])} (${pct(c[i] / sumOf(c), 1)})` : '-'; }, frame = place => (p, k) => { const [keep, shift] = changes(k).frame[place]; return keep + shift ? `${num(keep)} of ${num(keep + shift)} (${pct(keep / (keep + shift), 1)})` : '-'; };
     return wideTable('tab-letters', 'SNPs and indels in numbers', '', [row('SNPs', p => num(p.snps)), row('SNPs per 1,000 aligned bases', p => rateText(snpRate(p))), row('Transitions (by chance 33.3%)', p => (p.snps ? `${num(p.transitions)} (${pct(p.transitions / p.snps, 1)})` : '0')), row('Transversions', p => (p.snps ? `${num(p.transversions)} (${pct(p.transversions / p.snps, 1)})` : '0')), row('Ts/Tv ratio (by chance 0.50)', p => (p.transversions ? fix(p.transitions / p.transversions) : 'not available')),
-      row('Insertions', p => `${num(p.ins)} (${many(p.insBases, 'base')})`, 'extra bases in the second genome'), row('Deletions', p => `${num(p.del)} (${many(p.delBases, 'base')})`, 'extra bases in the first genome'),
-      row('SNPs at codon position 1', codon(0)), row('SNPs at codon position 2', codon(1)), row('SNPs at codon position 3', codon(2)), row('In-frame indels, in genes', frame('inside')), row('Same lengths, between genes', frame('outside')), row('Differences without a warning', (p, k) => (D(k).variants.length ? `${num(sure(k))} of ${num(D(k).variants.length)} (${pct(sure(k) / D(k).variants.length, 1)})` : '-'))]);
+      row('Insertions', p => `${num(p.ins)} (${many(p.insBases, 'base')})`, 'extra bases in the second genome'), row('Deletions', p => `${num(p.del)} (${many(p.delBases, 'base')})`, 'extra bases in the first genome'), ...gapRows(row),
+      row('SNPs at codon position 1', codon(0)), row('SNPs at codon position 2', codon(1)), row('SNPs at codon position 3', codon(2)), row('In-frame indels, in genes', frame('inside')), row('Same lengths, between genes', frame('outside')), row('Differences without a warning', (p, k) => (known(k).length ? `${num(sure(k))} of ${num(known(k).length)} (${pct(sure(k) / known(k).length, 1)})` : '-'))]);
   };
 
   // ----- more -----
@@ -86,8 +86,8 @@ PARTS.letters = R => {
     return { all: n[0] + n[1], bars: [f.inside, f.outside].map((q, i) => ({ value: q[0], all: n[i], mark: 1 / 3, fill: COLOR.path, tip: `${k[0]} and ${k[1]}, ${i ? 'between' : 'inside'} predicted genes: ${num(q[0])} of ${many(n[i], 'indel')} with a length of 3, 6, 9 ... bases` })) };
   }, FEW.indels, { noun: 'indel', labelWidth: 78, extra: 'if all lengths were equally frequent' });
   const ZONES = [['clear', 'Clear', 'no warning', 'No warning'], ['repeat', 'In a repeat', '', 'In a repeat, or the allele also exists elsewhere'], ['contig_end', 'Contig end', '', 'Within 100 bases of a contig end'], ['homopolymer', 'Homopolymer', 'indels only', 'Indel in a run of 6 or more equal bases'], ['cluster', 'In a cluster', '', 'Less than 21 bases from another difference']];
-  const zoneFigure = () => parts('fig-zones', sets => `How certain is each call? ${sets.length ? `${cap(forEqual(k => pct(D(k).variants.filter(v => !v.zone).length / D(k).variants.length, 1), sets.map(q => q[0])))} have no warning` : ''}`, 'We flag places where alignments and assemblies often make errors. One difference can be in several such places.', 'zones', ZONES.map(q => [q[1], q[2]]), k => {
-    const list = D(k).variants, count = z => [SNP, INS].map(t => list.filter(v => (v.type === SNP) === (t === SNP) && (z === 'clear' ? !v.zone : v.zone & ZONE[z])).length);
+  const zoneFigure = () => parts('fig-zones', sets => `How certain is each call? ${sets.length ? `${cap(forEqual(k => pct(known(k).filter(v => !v.zone).length / known(k).length, 1), sets.map(q => q[0])))} have no warning` : ''}`, 'We flag places where alignments and assemblies often make errors. One difference can be in several such places.', 'zones', ZONES.map(q => [q[1], q[2]]), k => {
+    const list = known(k), count = z => [SNP, INS].map(t => list.filter(v => (v.type === SNP) === (t === SNP) && (z === 'clear' ? !v.zone : v.zone & ZONE[z])).length);
     return { all: list.length, bars: ZONES.map(([z, , , long]) => { const [snps, indels] = count(z); return { value: snps + indels, fill: z === 'clear' ? COLOR.path : COLOR.diff, tip: `${k[0]} and ${k[1]}. ${long}: ${many(snps, 'SNP')}, ${many(indels, 'indel')}` }; }) };
   }, 0, { noun: 'difference', labelWidth: 112 });
   const how = () => method([`Each column of the alignment with two different known bases is one SNP. Neighbouring SNPs are counted one by one. Indels are moved as far left as possible (${cite('tan2015')}). An unknown letter (N) is never a match and never a SNP.`,

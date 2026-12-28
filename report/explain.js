@@ -477,7 +477,7 @@ const QUESTIONS = {
     const { p, a, b } = c;
     if (p.mode === 'proteins') return c.closed().slice(0, 1);       // level 4 has the two other questions
     const total = p.ins + p.del, q = c.changes(), best = [...c.classes()].sort((x, y) => y.count - x.count)[0], lost = p.snpsByChange, at = lost[4] + lost[7] + lost[8] + lost[11], gc = lost[1] + lost[2] + lost[13] + lost[14];
-    const inGenes = q.frame.inside[0] + q.frame.inside[1], third = q.codon[2], most = q.codon.indexOf(Math.max(...q.codon)), tops = [0, 1, 2].filter(i => q.codon[i] === q.codon[most]), coding = sumOf(q.codon), hard = c.detail.variants.filter(v => v.zone & ~ZONE.cluster).length, small = c.detail.variants.length;
+    const inGenes = q.frame.inside[0] + q.frame.inside[1], third = q.codon[2], most = q.codon.indexOf(Math.max(...q.codon)), tops = [0, 1, 2].filter(i => q.codon[i] === q.codon[most]), coding = sumOf(q.codon), hard = c.known().filter(v => v.zone & ~ZONE.cluster).length, small = c.known().length;
     if (!small) return [
       { q: 'How many SNPs and indels are there?', a: `${strong('None')}. We compared ${num(p.matches)} pairs of bases, one by one.`, more: 'The result is exact. We do not use a sample of the genome.', at: 'fig-ledger', see: 'Graph: every base, counted once' },
       { q: 'Does this prove that the two samples are the same?', a: 'No. It shows that the aligned parts of the two files are the same. An assembly can miss a plasmid, a repeat or a rare variant.', more: 'Look at the aligned part in level 3, too.', at: 'fig-dotplot', see: 'Graph: dot plot' },

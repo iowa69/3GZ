@@ -33,8 +33,8 @@ function smoothWay(from, to) {
 }
 
 PARTS.landscape = R => {
-  const { results, G, labels, three, pairNames, openPairs, genome, seqOf, orfsOf, P, D, isOpen, badge, once, spread, gaps, events, indelsOf, genesIn, geneNames, windowPlace, topWindows, snpRate, rateText,
-    span, xOf, where, cell, goTo, goMark, amino, cite, farWords, density, rateTip, highest, poissonRows, toggle, saveTable,
+  const { results, G, labels, three, pairNames, openPairs, genome, seqOf, orfsOf, P, D, isOpen, badge, once, spread, gaps, events, atGap, indelsOf, genesIn, geneNames, windowPlace, topWindows, snpRate, rateText,
+    span, xOf, where, cell, goTo, goMark, cite, farWords, density, rateTip, highest, poissonRows, toggle, saveTable,
     noGraph, panel, none, together, forEqual, pairTables, wideTable, explain, method, section, fastaButton, listenFasta } = R;
   const pairOf = (l, m) => (l < m ? l + m : m + l), others = l => labels.filter(m => m !== l && isOpen(pairOf(l, m)));
   const HOME = [...labels].sort((x, y) => others(y).length - others(x).length || (x < y ? -1 : 1))[0];       // the usual base line
@@ -92,7 +92,7 @@ PARTS.landscape = R => {
   // odd = the genomes that are alone here: ['B'] = only B is different, all three = three different bases, null = the third genome cannot tell us.
   const sitesOf = ref => once('sites ' + ref, () => {
     const line = lineOf(ref), near = line.near, list = [], large = [], known = new Map();
-    for (const l of near) for (const q of line.rows[l].list) {
+    for (const l of near) for (const q of line.rows[l].list) if (!atGap(q.v)) {
       const key = q.kind ? `${q.kind} ${q.r} ${q.n}` : q.r, old = known.get(key);
       if (old && !old.seen.some(s => s.l === l) && (q.kind !== EXTRA || extraLetters(q) === extraLetters(old.seen[0]))) { old.seen.push(q); continue; }
       const site = { kind: q.kind, r: q.r, n: q.n, seen: [q], odd: null };
@@ -271,13 +271,14 @@ PARTS.landscape = R => {
   function story() {
     const line = lineOf(at.ref), s = at.site, out = {}, near = rowsNear(line), farOnes = labels.filter(l => !near.includes(l));
     if (!s) {
-      const cells = near.map(l => [l, look(line, l, at.p)]), i = geneAt(line, at.p), groups = [];
-      for (const [l, q] of cells) { const v = q.code >= 0 ? `the base <b>${BASES[q.code]}</b>` : q.code === GAP ? 'no base' : 'no partner'; const g = groups.find(x => x.v === v); if (g) g.who += l; else groups.push({ who: l, v }); }
-      out.what = `${groups.length > 1 ? 'Not all genomes have a base here.' : 'There is no difference at this base.'} ${groups.map(g => `${badges(g.who)} ${haveHas(g.who)} ${g.v}`).join(', ')}.`;
+      const cells = near.map(l => [l, look(line, l, at.p)]), i = geneAt(line, at.p), groups = [], noOneKnows = cells.some(([, q]) => q.code === 4), next = sitesOf(at.ref).list.length ? 'Press "Fly to the next difference" to follow a difference.' : '';
+      for (const [l, q] of cells) { const v = q.code === 4 ? 'the letter <b>N</b>' : q.code >= 0 ? `the base <b>${BASES[q.code]}</b>` : q.code === GAP ? 'no base' : 'no partner'; const g = groups.find(x => x.v === v); if (g) g.who += l; else groups.push({ who: l, v }); }
+      out.what = `${noOneKnows ? 'N means: nobody knows this base.' : groups.length > 1 ? 'Not all genomes have a base here.' : 'There is no difference at this base.'} ${groups.map(g => `${badges(g.who)} ${haveHas(g.who)} ${g.v}`).join(', ')}.`;
       out.who = groups.length > 1 ? 'We cannot compare all genomes here.' : 'All genomes of the view agree.';
       out.where = `${i >= 0 ? geneText(line, i, at.p).text : 'Between predicted genes.'}<span class="spots">${cells.filter(q => q[1].x !== undefined).map(([l, q]) => `<span>${badge(l)} ${cell(l, q.x)}${q.turn ? ', reverse strand' : ''}</span>`).join('')}</span>`;
       if (i >= 0) { const g = codonGroups(line, i, geneText(line, i, at.p).c - 1); out.so = g.map(q => `${badges(q.who)} <b>${q.letters}</b> = ${AMINO3[q.aa]}`).join(', ') + '.'; } else out.so = 'No predicted protein is here.';
-      out.sure = 'There is no difference, so there is nothing to test.'; out.why = sitesOf(at.ref).list.length ? 'Press "Fly to the next difference" to follow a difference.' : 'There is nothing to explain.';
+      out.sure = noOneKnows ? 'We cannot know if there is a difference here. So 3GZ does not count one.' : groups.length > 1 ? 'This base has no partner in every genome, so there is no second base to compare.' : 'There is no difference, so there is nothing to test.';
+      out.why = `${noOneKnows ? 'Assembly programs write N for a base that is not clear, and a run of N between two pieces that they joined.' : groups.length > 1 || next ? '' : 'There is nothing to explain.'} ${next}`.trim() || 'Level 5 shows the pieces without a partner.';
       return out;
     }
     const q0 = s.seen[0], v0 = q0.v, l0 = q0.l, ref = line.ref, seenBy = s.seen.map(q => q.l), i = geneOf(line, s), bases = many(s.n, 'base');

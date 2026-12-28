@@ -1,6 +1,6 @@
 // reads.js - what the sequencing reads say about each assembly and about each difference.
 PARTS.reads = R => {
-  const { G, openPairs, P, D, isOpen, badge, pairBadges, TYPE_WORDS, cite, seqOf, cell, where, xOf, span, placeTicks, goMark, figure, noGraph, panel, none, together, wideTable, tableBlock, saveTable, explain, table, toggle, method, section, smallBars, smallColumns } = R;
+  const { G, openPairs, P, D, known, isOpen, badge, pairBadges, TYPE_WORDS, cite, seqOf, cell, where, xOf, span, placeTicks, goMark, figure, noGraph, panel, none, together, wideTable, tableBlock, saveTable, explain, table, toggle, method, section, smallBars, smallColumns } = R;
   const list = G.filter(g => g.reads), KINDS_OF = [['Supported', 'supported', COLOR.same], ['Contradicted', 'contradicted', COLOR.diff], ['Mixed', 'mixed', '#C25E8B'], ['Unclear', 'unclear', '#8F9BAE']];
   const judged = (k, l) => P(k).reads?.[l], sum = j => (j ? j.supported + j.contradicted + j.mixed + j.unclear : 0), withReads = k => [...k].filter(l => list.some(g => g.label === l));
 
@@ -11,7 +11,7 @@ PARTS.reads = R => {
     if (!isOpen(k)) return none('This pair does not align, so the reads cannot test a difference.');
     if (!tested.length) return none('There is no difference between the two genomes, so there is nothing to test.');
     const graph = l => { const j = judged(k, l), all = sum(j); return `<p class="viewname">Reads of ${badge(l)}: ${many(all, 'difference')} tested</p>${smallBars(`Evidence of the reads of genome ${l}`, KINDS_OF.map(([name, key, fill]) => [name, j[key] / all, fill, `${num(j[key])} (${pct(j[key] / all, 1)})`]), 100, 1)}`; };
-    const count = (l, t, v) => D(k).variants.filter(u => u.type === t && u[l === k[0] ? 'readA' : 'readB'] === v).length;
+    const count = (l, t, v) => known(k).filter(u => u.type === t && u[l === k[0] ? 'readA' : 'readB'] === v).length;
     return panel('', '', `<div class="duo">${tested.map(l => `<div>${graph(l)}</div>`).join('')}</div>`, '', [['Kind of difference', 'Reads of', ...KINDS_OF.map(q => q[0])], tested.flatMap(l => TYPE_WORDS.map((n, t) => [cap(n), badge(l), ...[1, 2, 3, 4].map(v => num(count(l, t, v)))]))]);
   });
   // One small panel for each genome

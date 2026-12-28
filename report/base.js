@@ -12,7 +12,7 @@ const SOURCES = byName(sourceList, e => [e.citation, e.doi]);
 // The codes of the engine. The order is the same as in engine.hpp.
 const SNP = 0, INS = 1, DEL = 2;
 const TYPE_NAME = ['SNP', 'INS', 'DEL'];
-const ZONE = { repeat: 1, contig_end: 2, homopolymer: 4, cluster: 8 };
+const ZONE = { repeat: 1, contig_end: 2, homopolymer: 4, cluster: 8, assembly_gap: 16 };
 const EFFECT = ['outside ORFs', 'synonymous', 'missense', 'stop gained', 'stop lost', 'start codon', 'frameshift', 'in-frame indel', 'gene cut or lost', 'unknown'];
 const VERDICT = ['not tested', 'supported', 'contradicted', 'mixed', 'unclear'];
 const AMINO = 'ARNDCQEGHILKMFPSTWYV*X';

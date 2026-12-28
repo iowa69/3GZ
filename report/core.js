@@ -58,12 +58,18 @@ function createContext(results, detail) {
   }
   const geneNames = list => (list.length ? `${list.slice(0, 3).map(i => num(i + 1)).join(', ')}${list.length > 3 ? ` and ${num(list.length - 3)} more` : ''}` : 'none');
   const gcOf = (l, from, length) => { const s = seqOf(l).seq; let gc = 0, n = 0; for (let p = from; p < from + length; p++) if (s[p] < 4) { n++; if (s[p] === 1 || s[p] === 2) gc++; } return n ? 100 * gc / n : null; };
+  // An indel or a piece at a run of 10 or more unknown letters (N) is an assembly gap, and not a difference: nobody knows which bases stand there.
+  const atGap = v => v.zone & ZONE.assembly_gap;
+  const known = k => once('known ' + k, () => D(k).variants.filter(v => !atGap(v)));
+  // The engine counts these indels with the others. Here they leave the counts, and they get a row of their own in the tables
+  for (const k of pairNames) for (const v of D(k).variants) if (atGap(v)) { const p = P(k), name = v.type === INS ? 'ins' : 'del'; p[name]--; p[`${name}Bases`] -= v.length; p.byEffect[v.effect]--; }
+  const gapRows = row => (pairNames.some(k => P(k).gapsA?.count || P(k).gapsB?.count) ? [row('Assembly gaps', (p, k) => [p.gapsA, p.gapsB].map((g, i) => (g.count ? `${num(g.count)} (${many(g.bases, 'base')} of ${k[i]})` : '')).filter(Boolean).join('<br>') || '0', 'unknown letters (N): not counted as differences')] : []);
   // SNPs and indels of each predicted gene of the first genome, the codon positions, and the reading frame.
   const changes = (k) => once('changes ' + k, () => {
     const orfs = orfsOf(k[0]), per = new Map(), codon = [0, 0, 0], frame = { inside: [0, 0], outside: [0, 0] }, broken = [], brokenIn = new Set(), stops = new Set(), ofSnps = new Array(EFFECT.length).fill(0), ofIndels = new Array(EFFECT.length).fill(0);
     for (const v of detail.pairs[k].variants) {
-      if (v.type !== SNP && v.effect !== 8 && (v.orf >= 0 || v.effect === 0)) frame[v.orf >= 0 ? 'inside' : 'outside'][v.length % 3 ? 1 : 0]++;
-      (v.type === SNP ? ofSnps : ofIndels)[v.effect]++;
+      if (v.type !== SNP && !atGap(v) && v.effect !== 8 && (v.orf >= 0 || v.effect === 0)) frame[v.orf >= 0 ? 'inside' : 'outside'][v.length % 3 ? 1 : 0]++;
+      if (!atGap(v)) (v.type === SNP ? ofSnps : ofIndels)[v.effect]++;
       if (v.orf < 0) continue;
       if (v.effect === 3) stops.add(`${v.orf}:${v.codon}`);   // two SNPs of one codon make one stop codon
       if (!per.has(v.orf)) per.set(v.orf, { i: v.orf, snps: 0, missense: 0, silent: 0, indels: 0 });
@@ -117,7 +123,7 @@ function createContext(results, detail) {
     return list.sort((x, y) => w.snps[y] - w.snps[x] || w.indels[y] - w.indels[x] || x - y).slice(0, 10).map((i, r) => ({ rank: r + 1, snps: w.snps[i], indels: w.indels[i], aligned: w.aligned[i], ...windowPlace(k, i) }));
   });
   // Longest part of the first genome without a partner: outside of the blocks, or a deletion inside a block
-  const longestGap = k => once('longest gap ' + k, () => { let best = null; for (const q of D(k).segments[0]) if (!best || q.length > best.length) best = q; for (const v of D(k).variants) if (v.type === DEL && (!best || v.length > best.length)) best = { start: v.a, length: v.length }; return best; });
+  const longestGap = k => once('longest gap ' + k, () => { let best = null; for (const q of D(k).segments[0]) if (q.kind !== 'assembly_gap' && (!best || q.length > best.length)) best = q; for (const v of known(k)) if (v.type === DEL && (!best || v.length > best.length)) best = { start: v.a, length: v.length }; return best; });
   const snpRate = p => 1000 * p.snps / Math.max(1, p.matches + p.snps);            // SNPs for 1,000 aligned bases
   // GC with three decimals, if two would hide the only difference
   const gcDigits = (v => (v && v < 0.1 ? 3 : 2))(Math.max(...G.map(g => g.gc)) - Math.min(...G.map(g => g.gc))), gcText = g => fix(g.gc, gcDigits) + '%';
@@ -164,7 +170,7 @@ function createContext(results, detail) {
   // ----- words -----
   const effectWords = v => EFFECT[v.effect].replace('outside ORFs', 'outside predicted proteins');
   const TYPE_WORDS = ['SNP', 'insertion', 'deletion'];     // the TSV files use the short codes
-  const ZONE_WORDS = { repeat: 'in a repeat', contig_end: 'near a contig end', homopolymer: 'in a homopolymer', cluster: 'close to another difference' };
+  const ZONE_WORDS = { repeat: 'in a repeat', contig_end: 'near a contig end', homopolymer: 'in a homopolymer', cluster: 'close to another difference', assembly_gap: 'at unknown letters (N)' };
   const zoneWords = zone => (zone ? zoneText(zone).split(',').map(z => ZONE_WORDS[z]).join(', ') : 'clear');
   const cite = key => { const [citation, doi] = SOURCES[key] || EXTRA_SOURCES[key]; return `<a href="https://doi.org/${doi}">${esc(citation)}</a>`; };
   // Why a pair has no graph or number in levels 4 to 6: one sentence.
@@ -176,10 +182,10 @@ function createContext(results, detail) {
   // ----- structural differences of 50 bases or more -----
   const events = (k) => once('events ' + k, () => {
     const p = results.pairs[k], d = detail.pairs[k], list = [];
-    for (const v of d.variants) if (v.type !== SNP && v.length >= S.largeEvent) list.push({ kind: v.type === DEL ? `only ${p.first}` : `only ${p.second}`, label: v.type === DEL ? p.first : p.second, start: v.type === DEL ? v.a : v.b, length: v.length, focus: v.a, note: 'inside a block', indel: true });
+    for (const v of known(k)) if (v.type !== SNP && v.length >= S.largeEvent) list.push({ kind: v.type === DEL ? `only ${p.first}` : `only ${p.second}`, label: v.type === DEL ? p.first : p.second, start: v.type === DEL ? v.a : v.b, length: v.length, focus: v.a, note: 'inside a block', indel: true });
     d.segments.forEach((segments, side) => {
       const label = side ? p.second : p.first;
-      for (const s of segments) if (s.length >= S.largeEvent) {
+      for (const s of segments) if (s.length >= S.largeEvent && s.kind !== 'assembly_gap') {
         const divergent = s.kind === 'divergent';
         if (divergent && side) continue;                  // the partner in the first genome is already listed
         list.push({ kind: divergent ? 'divergent' : `only ${label}`, label, start: s.start, length: s.length, focus: side ? null : s.start, share: s.elsewhere, partner: divergent ? s.partner : 0,
@@ -464,11 +470,11 @@ function createContext(results, detail) {
     { q: 'Why is this level closed for this pair?', a: tooFar(k), more: `3GZ needs an ANI of ${LIMITS.minAni.value}% or more, and ${100 * LIMITS.minAf.value}% or more of one genome must align.`, at: 'fig-dotplot', see: 'Graph: dot plot' },
     { q: 'What can I use for this pair?', a: P(k).copies ? 'Remove the second copy of the sequence from the file, and start 3GZ again.' : `The proteins. ${P(k).aai === null ? 'But we found no matching proteins.' : `Their mean identity (AAI) is ${strong(identityText(P(k).aai))}, from ${many(P(k).proteinPairs, 'pair')}.`} The words of 21 bases (level 2) and the composition (level 1) work for every pair, too.`, more: '', at: 'fig-proteins', see: 'Level 7: proteins' },
     { q: 'Which genomes can I compare base by base?', a: `Genomes of the same species, or of close species. Their ANI is usually above ${LIMITS.lettersAni.value}%.`, more: `Between ${LIMITS.minAni.value}% and ${LIMITS.lettersAni.value}% 3GZ gives a list, with a warning.`, at: 'about', see: 'Limits and sources' }];
-  const facts = k => ({ G, three, results, pairNames, p: P(k), a: P(k).first, b: P(k).second, detail: D(k), genome, place: cell, skew, genes, silent: () => silent(k), families, genesIn, oddOne, snpRate, rateText, mobile: l => mobile(l, k), gcText, spread: () => spread(k), gaps: () => gaps(k), blocks: () => blocks(k), partners: () => partners(k), topWindows: () => topWindows(k),
+  const facts = k => ({ G, three, results, pairNames, p: P(k), a: P(k).first, b: P(k).second, detail: D(k), known: () => known(k), genome, place: cell, skew, genes, silent: () => silent(k), families, genesIn, oddOne, snpRate, rateText, mobile: l => mobile(l, k), gcText, spread: () => spread(k), gaps: () => gaps(k), blocks: () => blocks(k), partners: () => partners(k), topWindows: () => topWindows(k),
     longestGap: () => longestGap(k), pieces: () => pieces(k), clumps: () => clumps(k), changes: () => changes(k), sameProteins: () => sameProteins(k), classes: () => classes(k), changedGenes: () => changedGenes(k), inside: () => inside(k), alone: side => alone(side, k), closed: () => closed(k) });
 
   return { results, detail, G, labels, pairNames, three, genome, seqOf, orfsOf, P, D, isOpen, openPairs, conclusion, badge, pairBadges, who, shortName,
-    once, skew, genes, contigs, tetra, silent, spread, gaps, blocks, indelsOf, partners, masks, trio, families, genesIn, geneNames, gcOf, changes, changedGenes, inside, alone, sameProteins, classes, windowPlace, topWindows, snpRate, rateText, gcText,
+    once, skew, genes, contigs, tetra, silent, spread, gaps, blocks, indelsOf, partners, masks, trio, families, genesIn, geneNames, gcOf, atGap, known, gapRows, changes, changedGenes, inside, alone, sameProteins, classes, windowPlace, topWindows, snpRate, rateText, gcText,
     span, xOf, where, cell, strandSign, across, goTo, goFrom, goMark, clickable, lens, placeTicks, binPlace, effectWords, TYPE_WORDS, zoneWords, cite, farWords,
     events, search, elsewhere, mobile, pieces, clumps, KINDS, kindFill, density, track, rateTip, highest, poissonRows,
     toggle, explain, table, saveTable, full, figure, noGraph, tableBlock, panel, none, together, forEqual, pairTables, wideTable,

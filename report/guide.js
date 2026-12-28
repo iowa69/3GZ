@@ -38,6 +38,7 @@ const CHECKS = {
 const KNOWN_LIMITS = [
   '<b>Repeats.</b> In a long exact repeat, the true partner of a copy is not certain. We flag these SNPs and indels with "repeat".',
   '<b>Distant genomes.</b> Below 90% identity our ANI is too high, because only the similar parts align. Below 80%, or if less than 15% aligns, we give no ANI and no SNP list.',
+  ...(S.unknownRun ? [`<b>Assembly gaps.</b> At a run of ${S.unknownRun} or more unknown letters (N), nobody knows which bases stand there, and often not how many. So an indel or a piece at such a gap is not counted as a difference.`] : []),
   '<b>Contig ends.</b> A SNP in the last few bases of a contig, or at the start point of a circular genome, may not be listed. These bases are counted as not aligned.',
   '<b>The 80% rule.</b> A long stretch below 80% identity (for example 200 bases at 70%) is one "divergent" segment. A shorter one stays a group of SNPs and indels. The exact ends of such a segment depend on our settings.',
   '<b>Short inversions.</b> An inversion shorter than about 100 bases may be listed as a group of SNPs and indels, not as one inversion. Look for the note "close to another difference".',

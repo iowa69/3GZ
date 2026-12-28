@@ -7,8 +7,8 @@
 // EXPECTED is a name in tests/expected.json: "example", "reads" or "mixed". The report must show that checksum, and the
 // lists that it saves must be the tables of C++, byte by byte.
 // --engine: this test also makes small genomes with changes that it knows, lets 3GZ compare them, and looks for these
-// changes in the reports: an inversion that is not in the middle, three genomes with 5, 3 and 2 SNPs of their own, and a
-// genome with itself.
+// changes in the reports: an inversion that is not in the middle, an assembly gap, three genomes with 5, 3 and 2 SNPs of
+// their own, and a genome with itself.
 // It needs Node.js 20 or newer and the driver of the browser (chromedriver, msedgedriver, geckodriver, safaridriver).
 // It talks to the driver with the WebDriver protocol. It needs no other package.
 // Safari does not open files from the disk while a test controls it ("outside the sandbox"). So Safari gets the report
@@ -80,6 +80,10 @@ function plantReports(folder) {
   const a = genome(60000), b = [...a], [from, to] = [10001, 22000], snps = [5001, 12345, 18000, 40000].map(at => { const alt = other(a[at - 1]); b[at - 1] = alt; return { at, ref: a[at - 1], alt, inB: at >= from && at <= to ? from + to - at : at, strand: at >= from && at <= to ? '-' : '+' }; });
   b.splice(from - 1, to - from + 1, ...b.slice(from - 1, to).reverse().map(c => pair[c]));
   run('inversion', [write('inversion_a', a), write('inversion_b', b)], { snps, turned: [from, to] });
+
+  // One pair: a SNP, 90 extra bases in B, and an assembly gap: 300 unknown letters in B in the place of 120 bases. The gap is not a difference
+  const c = [...a]; c[5000] = other(a[5000]); c.splice(40000, 0, ...genome(90)); c.splice(20000, 120, ...'N'.repeat(300));
+  run('gap', [write('gap_a', a), write('gap_b', c)], { gap: true });
 
   // Three genomes: 5 SNPs only in A, 3 only in B, 2 only in C
   const base = genome(40000), odd = { A: [3000, 9000, 15000, 21000, 27000], B: [5000, 17000, 33000], C: [12000, 30000] };
@@ -241,7 +245,7 @@ const same = (a, b) => a === b, digits = text => Number((/([\d,]+)$/.exec(text) 
 // The first line that is different, for a clear message
 const firstDifference = (got, want) => { const g = got.split('\n'), w = want.split('\n'), i = g.findIndex((l, n) => l !== w[n]); return [`line ${i + 1}`, g[i]?.slice(0, 300), w[i]?.slice(0, 300)]; };
 
-async function testLists({ name, sums, texts, snps, turned, odd }) {
+async function testLists({ name, sums, texts, snps, turned, odd, gap }) {
   const saved = await js(`const files = [], make = URL.createObjectURL, press = HTMLAnchorElement.prototype.click;
     URL.createObjectURL = blob => { files.push(blob); return 'blob:none'; }; HTMLAnchorElement.prototype.click = function () { if (!this.download) press.call(this); };
     const keys = []; for (const b of document.querySelectorAll('[data-download]')) { const key = b.dataset.download + ' ' + b.dataset.k; if (!keys.includes(key)) { keys.push(key); b.click(); } }
@@ -280,6 +284,11 @@ async function testLists({ name, sums, texts, snps, turned, odd }) {
   }
   if (snps) check(`${name}: the planted SNPs have the right letters, positions and strands`, snps.length === rows.variants.filter(v => v.type === 'SNP').length && snps.every(s => rows.variants.some(v => Number(v.a_pos) === s.at && v.ref === s.ref && v.alt === s.alt && Number(v.b_pos) === s.inB && v.strand === s.strand)), [snps, rows.variants]);
   if (turned) { const x = rows.blocks.filter(q => q.strand === '-'), near = (p, q) => Math.abs(Number(p) - q) <= 5; check(`${name}: the inversion has the planted place in both genomes`, x.length === 1 && x[0].inverted === 'yes' && near(x[0].a_start, turned[0]) && near(x[0].a_end, turned[1]) && near(x[0].b_start, turned[0]) && near(x[0].b_end, turned[1]), x); }
+  if (gap) {
+    const row = (id, words) => js(`return [...document.querySelectorAll('#${id} tr')].map(r => r.textContent).find(t => t.includes(arguments[0])) ?? ''`, words);
+    const said = [await row('tab-key', 'Pieces of 50 bases or more'), await row('tab-key', 'Insertions'), await row('tab-key', 'Assembly gaps'), await row('tab-size', 'Assembly gaps'), await js("return document.querySelector('#zoom-filter option').textContent")], zones = rows.variants.filter(v => v.zone === 'assembly_gap');
+    check(`${name}: the unknown letters are named, and not counted as a difference`, zones.length === 1 && zones[0].length === '180' && /moved1$/.test(said[0]) && /genome1 \(90 bases\)$/.test(said[1]) && /1 \(180 bases of B\)$/.test(said[2]) && /0 \(0 letters\)1 \(300 letters\)$/.test(said[3]) && said[4] === 'all differences (2)', [zones, said]);
+  }
   return rows;
 }
 

@@ -3,7 +3,7 @@
 // pieces(k) (core.js) is the list of one pair. rows() joins the lists of all pairs: a piece that A and B have and C does not
 // have is in the lists of the pairs AC and BC, but it is one piece, so it is one row here.
 PARTS.events = R => {
-  const { G, labels, three, pairNames, P, D, isOpen, badge, pairBadges, who, genome, seqOf, once, where, cell, xOf, span, across, goFrom, pieces, mobile, KINDS, kindFill, cite,
+  const { G, labels, three, pairNames, P, D, isOpen, badge, pairBadges, who, genome, seqOf, once, gapRows, where, cell, xOf, span, across, goFrom, pieces, mobile, KINDS, kindFill, cite,
     figure, noGraph, panel, none, together, forEqual, table, saveTable, wideTable, fastaButton, listenFasta, downloads, method, section, small } = R;
   const nothing = k => `There is no structural difference of 50 bases or more between ${k[0]} and ${k[1]}.`;
   const far = k => P(k).mode === 'proteins' && !P(k).copies, tag = k => (three ? k : ''), otherOf = (k, l) => (k[0] === l ? k[1] : k[0]);
@@ -82,7 +82,7 @@ PARTS.events = R => {
   const eventTable = () => {
     const row = (name, pair) => ({ name, pair, closed: true }), only = i => (p, k) => size(pieces(k).filter(e => e.kind === `only ${k[i]}`)), of = kind => (p, k) => size(pieces(k).filter(e => e.kind === kind));
     const size = list => (list.length ? `${num(list.length)} (${many(sumOf(list.map(e => e.length)), 'base')})` : '0'), extras = k => pieces(k).filter(e => e.kind.startsWith('only '));
-    return wideTable('tab-pieces', `The structural differences${three ? ' of each pair,' : ''} in numbers`, '', [row('All pieces of 50 bases or more', (p, k) => num(pieces(k).length)), row('Extra in the first genome', only(0)), row('Extra in the second genome', only(1)), row('Divergent (in the first genome)', of('divergent')), row('Inverted', of('inverted')), row('Moved', of('moved')),
+    return wideTable('tab-pieces', `The structural differences${three ? ' of each pair,' : ''} in numbers`, '', [row('All pieces of 50 bases or more', (p, k) => num(pieces(k).length)), ...gapRows((name, pair, note) => ({ ...row(name, pair), note })), row('Extra in the first genome', only(0)), row('Extra in the second genome', only(1)), row('Divergent (in the first genome)', of('divergent')), row('Inverted', of('inverted')), row('Moved', of('moved')),
       row('Largest piece (bases)', (p, k) => (pieces(k).length ? num(pieces(k)[0].length) : '-')), row('Extra pieces that are copies', (p, k) => num(extras(k).filter(e => e.copy).length)), row('Predicted genes in extra pieces', (p, k) => num(sumOf(extras(k).map(e => e.genes)))),
       row('Extra pieces of 700 to 2,500 bases', (p, k) => num(mobile(k[0], k).all + mobile(k[1], k).all))]);
   };
