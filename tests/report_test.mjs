@@ -112,11 +112,15 @@ async function click(css) {                                // a real click: it f
   await call('POST', `${session}/element/${element}/click`, {});
 }
 
+let work = '';                                             // our own folder: planted genomes and the profile of the browser
+function clean() { try { if (work) rmSync(work, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); } catch (error) { console.log(`      ${work} is still there: ${error.message}`); } }
+
 async function start() {
   const chromium = { args: ['--headless=new', '--no-sandbox'] };
   const options = { chrome: { 'goog:chromeOptions': chromium }, edge: { 'ms:edgeOptions': chromium }, safari: {}, firefox: { 'moz:firefoxOptions': { args: ['-headless'] } } }[browser];
   const browserName = { edge: 'MicrosoftEdge', safari: 'Safari' }[browser] || browser;
   for (let i = 1; i <= 4; i++) {                           // the first start of a browser on a new machine can be very slow
+    chromium.args[2] = `--user-data-dir=${join(work, `profile${i}`)}`;
     try { return await call('POST', '/session', { capabilities: { alwaysMatch: { browserName, ...options } } }); }
     catch (error) { console.log(`      start ${i} did not work: ${error.message.slice(0, 160)}`); await pause(5000); }
   }
@@ -296,7 +300,7 @@ async function testZoom({ name }, variants) {
   const good = s => s.boxes.length === 6 && s.boxes.every(t => t.length > 5 && !/\b(undefined|NaN|null)\b|\[object /.test(t)) && s.names.join() === 'what,who,where,so,sure,why' && s.names.includes(s.now);
   if (options.length) {
     check(`${name}: the list has all differences, and no choice has more`, n(options[0][1]) > 0 && options.every(o => n(o[1]) >= 0 && n(o[1]) <= n(options[0][1])), options);
-    // one flight with real clicks: from the whole genome down to the next difference, and not in one jump
+    // one flight with real clicks: from the whole genome down to the next difference, and not in one jump. A large piece needs a wide view
     const before = await still();
     await click('#fig-zoom [data-fly="0"]'); await pause(300);
     const high = await still();
@@ -304,7 +308,7 @@ async function testZoom({ name }, variants) {
     await click('#fig-zoom [data-step="1"]');
     await pause(300);
     const after = await still(), path = await js('const p = window.path; p.length = 2000; return p.filter(v => v !== undefined && v !== null)');
-    check(`${name}: "Fly to the next difference" flies to another place`, after.label !== before.label && good(after) && after.now === 'what' && high.height === 1000 && after.height < 400 && (jumps || new Set(path).size > 8), [before.label, after.label, after.now, high.height, after.height, new Set(path).size]);
+    check(`${name}: "Fly to the next difference" flies to another place`, after.label !== before.label && good(after) && after.now === 'what' && high.height === 1000 && after.height < (/^SNP /.test(after.label) ? 400 : 1000) && (jumps || new Set(path).size > 8), [before.label, after.label, after.now, high.height, after.height, new Set(path).size]);
     await click('#fig-zoom [data-step="-1"]');
     check(`${name}: "Previous" flies back`, (await still()).label === before.label, before.label);
 
@@ -358,11 +362,12 @@ async function testZoom({ name }, variants) {
   }
 }
 
-const limit = setTimeout(() => { console.log('FAIL  the test did not finish in 20 minutes'); child.kill(); process.exit(1); }, 1200000);
-let started = false, work = '';
+const limit = setTimeout(() => { console.log('FAIL  the test did not finish in 20 minutes'); child.kill(); clean(); process.exit(1); }, 1200000);
+let started = false;
 try {
   testFunctions();
-  if (engine) { work = mkdtempSync(join(tmpdir(), '3gz_report_')); plantReports(work); }
+  work = mkdtempSync(join(tmpdir(), '3gz_report_'));
+  if (engine) plantReports(work);
   for (let i = 0; ; i++) { await pause(500); try { await call('GET', '/status', undefined, 10); break; } catch (e) { if (i > 40) throw new Error(`the driver does not answer: ${e.message}`); } }
   const made = await start();
   if (made) {
@@ -376,7 +381,7 @@ try {
 finally {
   if (session) await call('DELETE', session).catch(() => {});
   clearTimeout(limit); child.kill(); server?.close();
-  if (work) rmSync(work, { recursive: true, force: true });
+  clean();
 }
 if (!started && !failed) { console.log(`NOT TESTED  ${browser} did not start on this computer (4 times)`); process.exit(3); }
 console.log(failed ? `${failed} FAILED` : 'All passed.');
