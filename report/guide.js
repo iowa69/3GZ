@@ -29,6 +29,7 @@ const KNOWN_LIMITS = [
 
 // Sources of the methods that only the report uses: [citation, DOI, what it is used for]
 const EXTRA_SOURCES = {
+  viver2024:    ['Viver et al. 2024, Nature Communications', '10.1038/s41467-023-44622-z', 'one strain: ANI above 99.99%, and more than 99.0% shared genes'],
   lobry1996:    ['Lobry 1996, Molecular Biology and Evolution', '10.1093/oxfordjournals.molbev.a025626', 'GC skew changes at the origin and the terminus of replication'],
   grigoriev1998:['Grigoriev 1998, Nucleic Acids Research', '10.1093/nar/26.10.2286', 'cumulative skew diagrams'],
   rocha2004:    ['Rocha 2004, Microbiology', '10.1099/mic.0.26974-0', 'genes and the leading strand'],

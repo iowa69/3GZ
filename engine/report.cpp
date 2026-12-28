@@ -238,7 +238,8 @@ std::string reportHtml(const Comparison& c, const std::string& made) {
   html += dataBlock("data-detail", detailJson(c));
   html += dataBlock("data-settings", settingsJson());
   html += "<script>(() => {\n'use strict';\n";
-  for (const char* name : {"base.js", "guide.js", "explain.js", "charts.js", "pack.js", "report.js"})
+  // charts.js and stats.js are helpers, core.js makes the shared context, then one file for each part of the page. The order matters only for report.js: it starts everything.
+  for (const char* name : {"base.js", "guide.js", "explain.js", "charts.js", "pack.js", "stats.js", "core.js", "answer.js", "size.js", "kmers.js", "synteny.js", "zoom.js", "events.js", "letters.js", "proteins.js", "reads.js", "three.js", "why.js", "about.js", "report.js"})
     html += std::string("// ===== ") + name + " =====\n" + std::string(embedded(name)) + "\n";
   html += "renderReport(document.getElementById('report'), readData('data-results'), unpackDetail(readData('data-detail')));\n})();</script></body></html>\n";
   return html;

@@ -5,6 +5,11 @@
 // c = { A, B: letters of the pair, p: the pair, bpPerPixel, n3: three genomes?, noun: what the UpSet graph counts, if not 21-mers }
 
 const EXPLAIN = {
+  answer: c => ({
+    shows: `Each dot is one genome. Each line joins two genomes. The words on the line are the number of SNPs and the ANI, the mean identity of the aligned part.`,
+    read: [['A dashed frame around two or three dots', 'these genomes are identical or almost identical.'], ['A thick grey line', 'the two genomes are in the same frame.'], ['A thin plum line', 'the two genomes differ more.'], ['A dotted line', 'the two genomes are too different to compare base by base.']],
+    cannot: `It cannot show how the genomes evolved. This is not a tree, and the length of a line has no meaning.`,
+    careful: `The ANI and the SNPs describe only the part that aligns. The table below shows how large this part is.` }),
   ledger: c => ({
     shows: `Each bar is one genome. Its length is the true size. Every base is counted once. Grey bases are the same in both genomes. Plum bases are SNPs. The genome colour marks bases that have no partner in the other genome.`,
     read: [['Almost all grey', 'the genomes share nearly all their sequence.'],
@@ -328,7 +333,7 @@ const QUESTIONS = {
       { q: 'How many words of 21 bases (21-mers) do the genomes share?',
         a: `The genomes have ${num(all)} different 21-mers. ${strong(num(core))} of them (${pct(core / Math.max(1, all), 1)}) are in ${c.three ? 'all three genomes' : 'both genomes'}.`,
         more: 'One SNP changes up to 21 words. So a small number of SNPs already removes many shared words.', at: 'fig-upset', see: 'Graph: groups of 21-mers' },
-      { q: `How similar are ${a} and ${b}, if we look at the words only?`,
+      { q: 'How similar are the genomes, if we look at the words only?',
         a: p.mash === null ? `${a} and ${b} share no 21-mer. So we cannot estimate an identity.` : `The Jaccard index is ${strong(fix(p.jaccard, 4))}. This gives an identity of ${strong(identityText(p.mashIdentity))} (Mash method). ${p.ani === null ? 'There is no ANI for this pair.' : `The alignment gives an ANI of ${identityText(p.ani)}.`}`,
         more: p.jaccard < 0.01 ? 'With so few shared words, this identity is not reliable.' : 'The k-mer method needs no alignment. So it is a second, nearly independent check of the ANI.', at: 'fig-methods', see: 'Graph: identity by three methods' },
       { q: 'Do SNPs alone explain the missing words?',
@@ -360,7 +365,7 @@ const QUESTIONS = {
       { q: 'Do the two files start at the same point, and on the same strand?',
         a: p.notes.length ? `No. ${p.notes.slice(0, 4).map(n => (n.code === 'reverse_strand' ? `Contig ${esc(cutText(n.contigB, 40))} of genome ${b} is written from the opposite strand.` : `Contig ${esc(cutText(n.contigA, 40))} of genome ${a} begins at base ${strong(num(n.firstBaseOfAInB))} of contig ${esc(cutText(n.contigB, 40))} of genome ${b}.`)).join(' ')}${p.notes.length > 4 ? ` There are ${num(p.notes.length - 4)} more notes of this kind at the top of level 3.` : ''}` : 'Yes. We found no other start point and no other strand for the main contigs.',
         more: 'The start point of a circular genome is a choice of the person who made the file. It is not biology.', at: 'fig-dotplot', see: 'Graph: dot plot' },
-      { q: `What is the longest part of genome ${a} without a partner?`,
+      { q: 'What is the longest part of the first genome without a partner?',
         a: gap ? `A piece of ${strong(many(gap.length, 'base'))} at position ${c.place(a, gap.start)}.` : `There is none. Genome ${b} has a partner for every part of genome ${a}.`,
         more: !gap ? '' : gap.length >= S.largeEvent ? 'Level 5 shows its genes, and if it is found elsewhere.' : 'This is short. Level 5 lists only pieces of 50 bases or more.', at: gap && gap.length >= S.largeEvent ? 'tab-events' : 'fig-map', see: gap && gap.length >= S.largeEvent ? 'Table: the largest pieces' : 'Graph: map of the blocks' },
     ];
@@ -388,7 +393,7 @@ const QUESTIONS = {
         a: g.free.length ? `${strong(many(g.free.length, 'base'))}, from position ${c.place(a, g.free.a)} of genome ${a}. In this stretch there is no SNP and no indel.` : 'There is none.',
         more: 'In genomes of one outbreak or one laboratory strain, such stretches are very long.', at: 'fig-zoom', see: 'Graph: one place, three scales' },
       { q: 'How many windows have no SNP at all?',
-        a: s.count ? `${strong(num(s.none))} of ${many(s.count, 'window')} of 1,000 bases (${pct(s.none / s.count, 1)}). ${s.testable ? `If chance alone placed the SNPs, we would expect ${num(poissonWindows(s, 1)[0])}.` : ''}` : 'We cannot say. No window has 500 aligned bases or more.',
+        a: s.count ? `${strong(num(s.none))} of ${many(s.count, 'window')} of 1,000 bases (${pct(s.none / s.count, 1)}). ${s.testable ? `If chance alone placed the SNPs, we would expect ${num(chanceWindows(s, 1)[0])}.` : ''}` : 'We cannot say. No window has 500 aligned bases or more.',
         more: `Windows with fewer than 500 aligned bases are not counted. Genome ${b} may miss this DNA.`, at: 'fig-identity', see: 'Graph: identity of the windows' },
     ];
   },
@@ -482,21 +487,21 @@ const QUESTIONS = {
         more: p.snps ? 'Fewer SNPs in genes would be a sign of selection. The test also uses the clusters of SNPs, see the Method box.' : '', at: 'fig-inside', see: 'Graph: SNPs inside and outside of genes' }]);
   },
 
-  reads: c => c.G.filter(g => g.reads).flatMap(g => {
+  reads: c => c.G.filter(g => g.reads && (g.label === c.a || g.label === c.b)).flatMap(g => {
     const r = g.reads, l = g.label, j = c.p.reads[l], sum = j ? j.supported + j.contradicted + j.mixed + j.unclear : 0, good = power(1 - r.meanError, S.k), errors = r.qv === null ? 0 : g.length * power(10, -r.qv / 10);
     return [
       { q: `Are there enough reads for genome ${l}?`,
         a: `The mean depth is ${strong(fix(r.baseDepth, 1) + 'x')} (${many(r.reads, 'read')}). ${r.baseDepth >= LIMITS.goodDepth.value ? 'This is at least the recommended 50x.' : r.kmerDepth < 10 ? 'This is very low. The evidence of these reads is weak.' : 'This is below the recommended 50x.'}`,
-        more: 'More reads make each answer more certain. They do not help against systematic errors.', at: `fig-depth-${l}`, see: 'Graph: depth' },
+        more: 'More reads make each answer more certain. They do not help against systematic errors.', at: 'fig-depth', one: true, see: 'Graph: depth' },
       { q: `Does assembly ${l} fit its own reads?`,
         a: `${strong(pct(r.seen, 3))} of its different 21-mers are in the reads. ${r.qv === null ? 'No word is missing, so we found no sign of an error.' : `The quality value is ${strong(`QV ${fix(r.qv, 1)}`)}. This means about ${many(Math.max(1, Math.round(errors)), 'wrong base')} in ${num(g.length)} bases.`}`,
-        more: 'A missing word can also come from a place that the reads do not cover.', at: `fig-depth-${l}`, see: 'Graph: depth' },
-      { q: `Do the reads of genome ${l} support the differences between ${c.a} and ${c.b}?`,
-        a: !j ? `These reads do not belong to the selected pair, or the pair does not align.` : sum ? `${strong(num(j.supported))} of ${many(sum, 'difference')} ${isAre(j.supported)} supported. ${j.contradicted ? `${strong(num(j.contradicted))} ${isAre(j.contradicted)} contradicted: here genome ${l} probably has an assembly error.` : `${strong('None')} is contradicted.`}` : 'There is no difference to test.',
-        more: 'One set of reads tests one genome only. A real difference needs support from the reads of both genomes.', at: j ? `fig-evidence-${l}` : `fig-depth-${l}`, see: j ? 'Graph: evidence of the reads' : 'Graph: depth' },
+        more: 'A missing word can also come from a place that the reads do not cover.', at: 'fig-depth', one: true, see: 'Graph: depth' },
+      { q: `Do the reads of genome ${l} support the differences?`,
+        a: !j ? 'This pair does not align, so the reads cannot test a difference.' : sum ? `${strong(num(j.supported))} of ${many(sum, 'difference')} ${isAre(j.supported)} supported. ${j.contradicted ? `${strong(num(j.contradicted))} ${isAre(j.contradicted)} contradicted: here genome ${l} probably has an assembly error.` : `${strong('None')} is contradicted.`}` : 'There is no difference to test.',
+        more: 'One set of reads tests one genome only. A real difference needs support from the reads of both genomes.', at: j ? 'fig-evidence' : 'fig-depth', see: j ? 'Graph: evidence of the reads' : 'Graph: depth' },
       { q: `Is there other DNA in the reads of genome ${l}?`,
         a: `${strong(pct(r.foundShare, 1))} of the 21-mers in the reads are also in the assembly. From the quality scores we expect that about ${pct(good, 1)} of them have no sequencing error. ${r.foundShare < good - 0.1 ? 'So there may be DNA in the sample that is not in the assembly.' : 'So there is no sign of much other DNA.'}`,
-        more: 'The quality scores are estimates of the machine. So this is only a rough test.', at: `fig-quality-${l}`, see: 'Graph: quality of the reads' }];
+        more: 'The quality scores are estimates of the machine. So this is only a rough test.', at: 'fig-quality', one: true, see: 'Graph: quality of the reads' }];
   }),
 
   three: c => {

@@ -1,0 +1,376 @@
+// core.js - the common part of the report: the data, the summaries, and the building blocks for "all genomes together".
+//
+// createContext(results, detail) makes the context R. Each part of the page has its own file and gets R:
+//
+//   PARTS.size = R => ({ draw() { return html; }, after(section) { ... } })      "after" is optional: it runs when the part is in the page
+//
+// There is no chosen pair. A function that needs a pair gets its name k: "AB", "AC" or "BC". l is the letter of one genome.
+// Text from the files (names of files, contigs, titles) must go through esc() or cell() before it becomes HTML.
+
+const PARTS = {};
+
+function createContext(results, detail) {
+  // ----- the data -----
+  const G = results.genomes, pairNames = Object.keys(results.pairs), three = G.length === 3, labels = G.map(g => g.label);
+  const genome = l => G['ABC'.indexOf(l)], seqOf = l => detail.genomes['ABC'.indexOf(l)], orfsOf = l => detail.orfs['ABC'.indexOf(l)];
+  const P = k => results.pairs[k], D = k => detail.pairs[k];
+  const isOpen = k => P(k).mode !== 'proteins';            // false: too different to align base by base
+  const openPairs = pairNames.filter(isOpen);
+  // The conclusion is made in the engine (docs/REPORT.md, section 3). The report only shows it.
+  const conclusion = { headline: '', certainty: 'open', certaintyWhy: '', sentences: [], groups: [], pairs: {}, chain: [], reasons: [], unsure: [], ...results.conclusion };
+  const badge = l => `<b class="badge g${l}">${l}</b>`;
+  const pairBadges = k => `<span class="nowrap">${badge(k[0])}${badge(k[1])}</span>`;
+  const who = names => `<span class="nowrap">${[...names].map(badge).join('')}</span>`;
+  const shortName = label => { const t = genome(label).title.replace(/^\S+\s+/, '').replace(/,?\s*(complete (genome|sequence)|whole genome shotgun sequence|chromosome)\b/gi, '').replace(/,\s*$/, '').trim(); return cutText(t || genome(label).file, 90); };
+
+  // ----- summaries, each one calculated once, when a part of the report needs it -----
+  const memo = new Map();
+  const once = (key, make) => { if (!memo.has(key)) memo.set(key, make()); return memo.get(key); };
+  const skew = l => once('skew ' + l, () => skewOf(seqOf(l), genome(l).gcWindow));
+  const genes = l => once('genes ' + l, () => geneStats(seqOf(l), orfsOf(l), skew(l)));
+  const contigs = l => once('contigs ' + l, () => contigStats(seqOf(l)));
+  const tetra = l => once('tetra ' + l, () => tetraScores(seqOf(l).seq));
+  const silent = l => once('silent ' + l, () => silentShare(seqOf(l).seq, orfsOf(l)));
+  const byStart = l => once('order ' + l, () => orfsOf(l).map((o, i) => ({ i, start: o.start, end: o.end })).sort((x, y) => x.start - y.start));
+  const longestGene = l => once('longest ' + l, () => orfsOf(l).reduce((m, o) => Math.max(m, o.end - o.start), 0));
+  const spread = (k) => once('spread ' + k, () => spreadOf(results.pairs[k].windows));
+  const gaps = (k) => once('gaps ' + k, () => gapsOf(detail.pairs[k]));
+  const indelsOf = k => once('indels ' + k, () => { const m = new Map(); for (const v of D(k).variants) if (v.type !== SNP) { if (!m.has(v.block)) m.set(v.block, []); m.get(v.block).push(v); } return m; });
+  const blocks = k => once('blocks ' + k, () => blockStats(D(k).blocks, indelsOf(k)));
+  const masks = (k) => once('masks ' + k, () => alignedMasks(seqOf(k[0]), seqOf(k[1]), detail.pairs[k], indelsOf(k)));
+  const trio = () => once('trio', () => privateSites(detail.pairs.AB, detail.pairs.AC, masks('AB').a, masks('AC').a));
+  const families = () => once('families', () => familiesOf(detail.orfs.map(o => o.length), Object.fromEntries(pairNames.map(k => [k, detail.pairs[k].proteins]))));
+  // Genes of genome l that overlap [from, to). part = the smallest part of the gene that must be inside.
+  function genesIn(l, from, to, part = 0) {
+    const list = byStart(l), out = [];
+    let lo = 0, hi = list.length;
+    while (lo < hi) { const mid = lo + hi >> 1; if (list[mid].start < from - longestGene(l)) lo = mid + 1; else hi = mid; }
+    for (; lo < list.length && list[lo].start < to; lo++) { const g = list[lo], inside = Math.min(to, g.end) - Math.max(from, g.start); if (inside > 0 && inside >= part * (g.end - g.start)) out.push(g.i); }
+    return out;
+  }
+  const geneNames = list => (list.length ? `${list.slice(0, 3).map(i => num(i + 1)).join(', ')}${list.length > 3 ? ` and ${num(list.length - 3)} more` : ''}` : 'none');
+  const gcOf = (l, from, length) => { const s = seqOf(l).seq; let gc = 0, n = 0; for (let p = from; p < from + length; p++) if (s[p] < 4) { n++; if (s[p] === 1 || s[p] === 2) gc++; } return n ? 100 * gc / n : null; };
+  // SNPs and indels of each predicted gene of the first genome, the codon positions, and the reading frame.
+  const changes = (k) => once('changes ' + k, () => {
+    const orfs = orfsOf(k[0]), per = new Map(), codon = [0, 0, 0], frame = { inside: [0, 0], outside: [0, 0] }, broken = [], brokenIn = new Set();
+    for (const v of detail.pairs[k].variants) {
+      if (v.type !== SNP && v.effect !== 8 && (v.orf >= 0 || v.effect === 0)) frame[v.orf >= 0 ? 'inside' : 'outside'][v.length % 3 ? 1 : 0]++;
+      if (v.orf < 0) continue;
+      if (!per.has(v.orf)) per.set(v.orf, { i: v.orf, snps: 0, missense: 0, silent: 0, indels: 0 });
+      const g = per.get(v.orf), o = orfs[v.orf];
+      if (v.type === SNP) { g.snps++; codon[(o.strand ? o.end - 1 - v.a : v.a - o.start) % 3]++; if (v.effect === 2) g.missense++; if (v.effect === 1) g.silent++; } else g.indels++;
+      if (v.effect === 3 || v.effect === 4 || v.effect === 6 || v.effect === 8) { broken.push(v); if (v.effect !== 4) brokenIn.add(v.orf); }
+    }
+    return { per, codon, frame, broken, brokenGenes: brokenIn.size };
+  });
+  const changedGenes = (k) => once('changed ' + k, () => [...changes(k).per.values()].map(g => { const o = orfsOf(k[0])[g.i], length = o.end - o.start; return { ...g, start: o.start, strand: o.strand, length, rate: 1000 * (g.snps + g.indels) / length }; }).sort((x, y) => y.rate - x.rate || x.i - y.i));
+  // SNPs for 1,000 aligned bases, inside and outside of predicted genes of the first genome
+  const inside = (k) => once('inside ' + k, () => {
+    const mask = masks(k).a, gene = genes(k[0]).inGene, snps = sumOf(changes(k).codon);
+    let inBases = 0, outBases = 0;
+    for (let p = 0; p < mask.length; p++) if (mask[p] === 1) { if (gene[p]) inBases++; else outBases++; }
+    const outSnps = results.pairs[k].snps - snps;
+    const inRate = inBases ? 1000 * snps / inBases : 0, outRate = outBases ? 1000 * outSnps / outBases : 0, s = spread(k);
+    // SNPs in clusters are not independent, so the standard error grows with the square root of the index of dispersion
+    const error = inBases && outBases ? 1000 * Math.sqrt(Math.max(1, s.index || 1) * (snps / (inBases * inBases) + outSnps / (outBases * outBases))) : 0;
+    return { inBases, outBases, inSnps: snps, outSnps, inRate, outRate, error, clear: s.testable && Math.abs(inRate - outRate) > 2 * error, digits: Math.max(inRate, outRate) < 0.1 ? 4 : 2 };
+  });
+  // Predicted proteins without a partner. lost = the DNA of the gene does not align either (less than half of it).
+  const alone = (side, k) => once(`alone ${side} ${k}`, () => {
+    const used = new Set(detail.pairs[k].proteins.map(q => (side ? q.b : q.a))), mask = side ? masks(k).b : masks(k).a, list = [];
+    orfsOf(k[side]).forEach((o, i) => { if (used.has(i)) return; let n = 0; for (let p = o.start; p < o.end; p++) if (mask[p]) n++; list.push({ i, ...o, aa: (o.end - o.start) / 3 - 1, aligned: n / (o.end - o.start) }); });
+    return { list: list.sort((x, y) => y.aa - x.aa || x.i - y.i), lost: list.filter(o => o.aligned < 0.5).length };
+  });
+  // The six classes of SNPs, with the number of aligned base pairs of this type in the first genome
+  const classes = (k) => once('classes ' + k, () => {
+    const mask = masks(k).a, seq = seqOf(k[0]).seq, sites = [0, 0, 0, 0];
+    for (let p = 0; p < mask.length; p++) if (mask[p] === 1) sites[seq[p]]++;
+    return CLASSES.map(q => { const n = q.from === 'C:G' ? sites[1] + sites[2] : sites[0] + sites[3], count = q.cells.reduce((s, i) => s + results.pairs[k].snpsByChange[i], 0); return { ...q, count, sites: n, rate: n ? 1000 * count / n : 0 }; });
+  });
+  const windowPlace = (k, i) => { const w = results.pairs[k].windows, g = seqOf(k[0]); let c = 0; while (c + 1 < w.offsets.length && w.offsets[c + 1] <= i) c++; const from = g.contigs[c].start + (i - w.offsets[c]) * results.pairs[k].windowSize; return { from, to: Math.min(from + results.pairs[k].windowSize, g.contigs[c].start + g.contigs[c].length) }; };
+  const topWindows = (k) => once('top ' + k, () => {
+    const w = results.pairs[k].windows, list = [];
+    w.snps.forEach((v, i) => { if (v > 0 && w.aligned[i] >= 500) list.push(i); });
+    return list.sort((x, y) => w.snps[y] - w.snps[x] || w.indels[y] - w.indels[x] || x - y).slice(0, 10).map((i, r) => ({ rank: r + 1, snps: w.snps[i], indels: w.indels[i], aligned: w.aligned[i], ...windowPlace(k, i) }));
+  });
+  // Longest part of the first genome without a partner: outside of the blocks, or a deletion inside a block
+  const longestGap = k => once('longest gap ' + k, () => { let best = null; for (const q of D(k).segments[0]) if (!best || q.length > best.length) best = q; for (const v of D(k).variants) if (v.type === DEL && (!best || v.length > best.length)) best = { start: v.a, length: v.length }; return best; });
+  const snpRate = p => 1000 * p.snps / Math.max(1, p.matches + p.snps);            // SNPs for 1,000 aligned bases
+  // GC with three decimals, if two would hide the only difference
+  const gcDigits = (v => (v && v < 0.1 ? 3 : 2))(Math.max(...G.map(g => g.gc)) - Math.min(...G.map(g => g.gc))), gcText = g => fix(g.gc, gcDigits) + '%';
+  const rateText = v => fix(v, v && v < 0.1 ? 4 : v < 1 ? 3 : 2);
+
+  // ----- positions -----
+  const span = label => seqOf(label).seq.length - 2;
+  const xOf = (label, p, width, left = 0) => left + width * (p - 1) / span(label);
+  const where = (label, p) => { const g = seqOf(label), i = contigAt(g, p), c = g.contigs[i]; return (g.contigs.length > 1 ? cutText(c.name, 40) + ':' : '') + num(p - c.start + 1); };
+  const cell = (label, p) => esc(where(label, p));        // contig names come from the file: never trust them as HTML
+  const strandSign = strand => (strand ? '-' : '+');
+  // A place p of one genome of the pair k, in the other genome. from = the genome of p.
+  // Gives { p, strand, block }: p = null if the other genome has no base here (a deletion). Gives null if no block covers the place.
+  function across(k, from, p) {
+    const d = D(k), back = from !== k[0], last = seqOf(k[1]).seq.length - 1;
+    const i = d.blocks.findIndex(v => (back ? p >= v.forwardB && p < v.forwardB + v.lengthB : p >= v.a && p < v.a + v.lengthA));
+    if (i < 0) return null;
+    const v = d.blocks[i], turn = q => (v.strand ? last - q : q), goal = back ? turn(p) : p, found = q => ({ p: q, strand: v.strand, block: i });
+    let qa = v.a, qb = v.b;
+    for (const w of indelsOf(k).get(i) || []) {
+      const run = (w.type === INS ? w.a + 1 : w.a) - qa;                      // aligned bases before this indel
+      if (goal < (back ? qb : qa) + run) break;
+      qa += run; qb += run;
+      if (w.type === INS) { if (back && goal < qb + w.length) return found(null); qb += w.length; } else { if (!back && goal < qa + w.length) return found(null); qa += w.length; }
+    }
+    return found(back ? qa + goal - qb : turn(qb + goal - qa));
+  }
+  // A place that the reader can open in level 4. In a pair that is too different to align, there is no such place.
+  const goTo = (k, p) => (isOpen(k) && p !== null && p !== undefined ? `${k}:${p}` : undefined);
+  const goMark = (k, p) => { const go = goTo(k, p); return go ? ` data-go="${go}"` : ''; };
+  // A graph with the positions of genome k[0] from x0 to x0 + width: a click opens this place in level 4, and a yellow mark shows the open place.
+  const clickable = (k, x0, width) => (isOpen(k) ? `data-click="${k}" data-x0="${x0}" data-per="${span(k[0]) / width}"` : '');
+  const lens = (k, x0, width, y, height) => (isOpen(k) ? `<rect class="lens" data-lens="${k[0]}" data-x0="${x0}" data-per="${span(k[0]) / width}" x="-20" y="${y}" width="3" height="${height}" visibility="hidden"/>` : '');
+  const placeTicks = (l, y, left = 0, width = 1000) => niceTicks(genome(l).length, 8).filter(t => t < genome(l).length * 0.985).map(t => { const x = xOf(l, t + 1, width - left, left), end = x > width - 30; return text(end ? width : Math.max(1, x), y, t ? bp(t) : '1', end ? 'end' : t ? 'middle' : 'start', 'tick'); }).join('');
+  const binPlace = (l, i, bins) => where(l, Math.min(span(l), 1 + Math.floor(span(l) * i / bins)));
+
+  // ----- words -----
+  const effectWords = v => EFFECT[v.effect].replace('outside ORFs', 'outside predicted proteins');
+  const TYPE_WORDS = ['SNP', 'insertion', 'deletion'];     // the TSV files use the short codes
+  const ZONE_WORDS = { repeat: 'in a repeat', contig_end: 'near a contig end', homopolymer: 'in a homopolymer', cluster: 'close to another difference' };
+  const zoneWords = zone => (zone ? zoneText(zone).split(',').map(z => ZONE_WORDS[z]).join(', ') : 'clear');
+  const amino = code => AMINO3[AMINO[code]];
+  const cite = key => { const [citation, doi] = SOURCES[key] || EXTRA_SOURCES[key]; return `<a href="https://doi.org/${doi}">${esc(citation)}</a>`; };
+  // Why a pair has no graph or number in levels 4 to 6: one sentence.
+  const tooFar = () => (P(k).copies ? 'One file contains the same sequence more than once, so 3GZ cannot align the genomes. Please check the file.' : `Only ${pct(P(k).afA, 1)} of genome ${P(k).first} and ${pct(P(k).afB, 1)} of genome ${P(k).second} can be aligned${P(k).alignedIdentity !== null && P(k).alignedIdentity < LIMITS.minAni.value ? `, and the identity of this part is only ${identityText(P(k).alignedIdentity)}` : ''}. A list of SNPs would describe only that small part. It would mislead you. Please read level 7 (proteins).`);
+  const farWords = k => tooFar(k).replace(' Please read level 7 (proteins).', '');
+  const farNote = k => `<p class="none">${pairBadges(k)} ${farWords(k)}</p>`;
+
+  // ----- structural differences of 50 bases or more -----
+  const events = (k) => once('events ' + k, () => {
+    const p = results.pairs[k], d = detail.pairs[k], list = [];
+    for (const v of d.variants) if (v.type !== SNP && v.length >= S.largeEvent) list.push({ kind: v.type === DEL ? `only ${p.first}` : `only ${p.second}`, label: v.type === DEL ? p.first : p.second, start: v.type === DEL ? v.a : v.b, length: v.length, focus: v.a, note: 'inside a block', indel: true });
+    d.segments.forEach((segments, side) => {
+      const label = side ? p.second : p.first;
+      for (const s of segments) if (s.length >= S.largeEvent) {
+        const divergent = s.kind === 'divergent';
+        if (divergent && side) continue;                  // the partner in the first genome is already listed
+        list.push({ kind: divergent ? 'divergent' : `only ${label}`, label, start: s.start, length: s.length, focus: side ? null : s.start, share: s.elsewhere, partner: divergent ? s.partner : 0,
+          note: divergent ? `faces ${num(s.partner)} bases in genome ${p.second}` : s.kind === 'whole_contig' ? 'a whole contig' : s.kind === 'contig_edge' ? 'at the end of a contig' : 'between two blocks', whole: s.kind === 'whole_contig' });
+      }
+    });
+    for (const x of d.blocks) {
+      if (x.lengthA < S.largeEvent) continue;
+      if (x.inverted) list.push({ kind: 'inverted', label: p.first, start: x.a, length: x.lengthA, focus: x.a, note: x.moved ? 'and in another place' : 'same place' });
+      else if (x.moved) list.push({ kind: 'moved', label: p.first, start: x.a, length: x.lengthA, focus: x.a, note: `at ${where(p.second, x.forwardB)} in genome ${p.second}` });
+    }
+    return list.sort((x, y) => y.length - x.length || x.start - y.start);
+  });
+  // The same list, with the genes and the GC content of each piece, and the part of its 21-mers that the other genome has.
+  // Part of each indel piece of genome l that the other genome also has. The engine gives this number for segments only.
+  const elsewhere = (l, k) => once(`elsewhere ${l} ${k}`, () => {
+    const own = events(k).filter(e => e.indel && e.label === l), other = k[0] === l ? k[1] : k[0];
+    return own.length ? foundIn(own.map(e => ({ seq: seqOf(l).seq, start: e.start, length: e.length })), seqOf(other).seq) : [];
+  });
+  // Extra pieces of genome l with the size of an insertion sequence, and the part of each one that occurs again in genome l itself.
+  const mobile = (l, k) => once(`mobile ${l} ${k}`, () => {
+    const own = events(k).filter(e => e.kind === `only ${l}` && e.length >= IS_SIZE[0] && e.length <= IS_SIZE[1]), seq = seqOf(l).seq;
+    const share = own.length ? foundIn(own.map(e => ({ seq, start: e.start, length: e.length })), seq, 2) : [];
+    return { all: own.length, again: share.filter(v => v !== null && v >= S.copyShare).length };
+  });
+  const pieces = (k) => once('pieces ' + k, () => {
+    const list = events(k).map(e => ({ ...e, genes: genesIn(e.label, e.start, e.start + e.length, 0.5).length, gc: gcOf(e.label, e.start, e.length) }));
+    for (const l of k) { const share = elsewhere(l, k); list.filter(e => e.indel && e.label === l).forEach((e, i) => { e.share = share[i]; }); }
+    for (const e of list) e.copy = e.kind.startsWith('only ') && e.share !== null && e.share >= S.copyShare;
+    return list;
+  });
+  const KINDS = k => [`only ${P(k).first}`, `only ${P(k).second}`, 'divergent', 'inverted', 'moved'];
+  const kindFill = kind => (kind.startsWith('only ') ? fillOf(kind.slice(5)) : COLOR.diff);
+
+  // ----- SNPs along a genome -----
+  // SNPs for 1,000 aligned bases, and the aligned part, in equal bars along the first genome. Every window is in exactly one
+  // bar: the bar that holds the middle of the window. A bar without a window shows the window that lies under its middle.
+  const density = (k, most = 500) => once(`density ${k} ${most}`, () => {
+    const p = P(k), w = p.windows, g = seqOf(p.first), size = p.windowSize, bars = Math.max(1, Math.min(most, w.snps.length)), last = span(p.first);
+    const sum = Array.from({ length: bars }, () => ({ snps: 0, aligned: 0, bases: 0 })), add = (b, i, n) => { b.snps += w.snps[i]; b.aligned += w.aligned[i]; b.bases += n; };
+    const long = (c, j) => Math.min(size, c.length - j * size);
+    g.contigs.forEach((c, i) => { for (let j = 0; j * size < c.length; j++) add(sum[Math.min(bars - 1, Math.floor((c.start - 1 + j * size + long(c, j) / 2) * bars / last))], w.offsets[i] + j, long(c, j)); });
+    sum.forEach((b, i) => { if (b.bases) return; const q = Math.min(last, 1 + Math.floor((i + 0.5) * last / bars)), n = contigAt(g, q), c = g.contigs[n], j = Math.max(0, Math.min(Math.ceil(c.length / size) - 1, Math.floor((q - c.start) / size))); add(b, w.offsets[n] + j, long(c, j)); });
+    return { rate: sum.map(b => (b.aligned > 100 ? 1000 * b.snps / b.aligned : null)), part: sum.map(b => (b.bases ? b.aligned / b.bases : 0)), bars, single: bars === w.snps.length };
+  });
+  // One graph of a rate along genome l. A bar for each piece; tip(i) = the hover text.
+  function track(l, rate, { top, base, color = COLOR.diff, tip, high }) {
+    const ticks = niceTicks(high, 4), W = 1000, w = W / rate.length, y = v => base - (base - top) * Math.min(1, v / Math.max(high, ticks[ticks.length - 1]));
+    let s = ticks.map(t => line(0, y(t), W, y(t))).join('');
+    rate.forEach((v, i) => { if (v) s += rect(i * w, Math.min(y(v), base - 1), w * 0.85, Math.max(1, base - y(v)), color); });
+    s += ticks.filter(t => t).map(t => text(2, y(t) - 4, String(t), 'start', 'tick halo')).join('');
+    if (tip) rate.forEach((v, i) => { s += rect(i * w, top, w, base - top, 'transparent', tip(i)); });
+    return { s, y };
+  }
+  const rateTip = (l, rate, what) => i => `${binPlace(l, i, rate.length)}: ${rate[i] === null ? 'not aligned' : fix(rate[i], 1) + what}`;
+  const highest = rate => { let m = 1; for (const v of rate) if (v > m) m = v; return m; };
+  // Windows in groups by their number of SNPs: seen, and expected by chance
+  // Windows in groups by their number of SNPs: seen, and expected by chance
+  const poissonRows = k => once('poisson rows ' + k, () => {
+    const s = spread(k), most = Math.max(5, Math.min(s.most, Math.ceil(s.mean + 8 * Math.sqrt(s.mean)))), step = Math.max(1, Math.ceil(most / 30)), limit = step * Math.ceil((most + 1) / step), expected = chanceWindows(s, limit), rows = [];
+    for (let k = 0; k <= limit; k += step) {
+      const last = k >= limit, to = last ? Infinity : k + step - 1, seen = s.sorted.filter(v => v >= k && v <= to).length;
+      rows.push({ name: last ? `${k} or more` : step === 1 ? String(k) : `${k} to ${to}`, value: seen, mark: last ? expected[limit] : sumOf(expected.slice(k, k + step)), first: k, last });
+    }
+    return { rows, none: expected[0] };
+  });
+
+  // ----- building blocks: panels that open -----
+  let panels = 0;                                        // every panel needs its own id: one graph type can occur many times
+  const toggle = (name, close, cls, inner) => { const id = `panel-${++panels}`; return [`<button class="ask ${cls}" aria-expanded="false" aria-controls="${id}" data-name="${name}" data-close="${close}">${name}</button>`, `<div class="${cls}" id="${id}" hidden>${inner}</div>`]; };
+  // more.k = the pair that gives the names "genome A" and "genome B" in the words. With three genomes the text says so.
+  const explain = (key, more = {}) => {
+    const k = more.k || openPairs[0] || pairNames[0], p = P(k), text1 = EXPLAIN[key]({ A: p.first, B: p.second, p, n3: three, bpPerPixel: num(genome(p.first).length / 1000), ...more });
+    const example = three && /genomes? (A|B|C)\b/.test(JSON.stringify(text1)) && more.panels ? `<p>There is one panel for each pair of genomes. These words use genomes ${p.first} and ${p.second} as the example. The other panels work in the same way.</p>` : '';
+    return toggle('Explain this', 'Close the explanation', 'explain', `${example}<h4>What it shows</h4><p>${esc(text1.shows)}</p><h4>How to read it</h4><ul>${text1.read.map(([a, b]) => `<li><b>${esc(a)}:</b> ${esc(b)}</li>`).join('')}</ul>
+      <h4>What it cannot tell you</h4><p>${esc(text1.cannot)}</p><h4>Be careful</h4><p>${esc(text1.careful)}</p>`);
+  };
+  const table = (head, rows, cls = '') => `<div class="scroll"><table class="${cls}"><thead><tr>${head.map(h => `<th scope="col">${h}</th>`).join('')}</tr></thead><tbody>${rows.map(r => `<tr${r.go !== undefined ? ` data-go="${r.go}" tabindex="0"` : ''}>${(r.cells || r).map((c, i) => (i ? `<td>${c}</td>` : `<th scope="row">${c}</th>`)).join('')}</tr>`).join('')}</tbody></table></div>`;
+  // "Save this table". all = { head, count, rows() }: the button saves this longer list, and makes it only at the click.
+  const full = new Map();
+  const saveTable = (name, all) => { if (all) full.set(name, all); return `<button class="save" data-table="${name}"${all ? ' data-full' : ''}>${all ? `Save all ${num(all.count)} rows (TSV)` : 'Save this table (TSV)'}</button>`; };
+  const under = parts => `<div class="under">${parts.map(q => q[0]).join('')}</div>${parts.map(q => q[1]).join('')}`;
+
+  // One graph for all genomes: a title with the finding, a sentence, the graph, "Explain this", and the numbers behind it. data = [head, rows]
+  const figure = (id, title, words, body, key, data, more) => `<figure id="${id}"><figcaption>${title}</figcaption>${words ? `<p class="words">${words}</p>` : ''}${body}${under([explain(key, more)].concat(data ? [toggle('The exact numbers', 'Close the numbers', 'numbers', table(...data) + saveTable(id.replace(/^fig-/, '')))] : []))}</figure>`;
+  const noGraph = (id, title, why) => `<div class="tableblock" id="${id}"><h3>${title}</h3><p class="none">${why}</p></div>`;
+  const tableBlock = (id, title, words, head, rows, { cls = '', all } = {}) => `<div class="tableblock" id="${id}"><h3>${title}</h3>${words ? `<p class="words">${words}</p>` : ''}${table(head, rows, cls)}${saveTable(id.replace(/^tab-/, ''), all)}</div>`;
+
+  // ----- building blocks: all pairs together -----
+  // What one pair gives to "together": a panel, or the reason why there is none.
+  const panel = (title, words, body, key, data, more) => ({ title, words, body, key, data, more });
+  const none = why => ({ none: why });
+  // One graph for all pairs. make(k) returns panel(...) or none(...).
+  //   { name: 'SNPs by type of change', words, key, side: true, all: true }
+  // side = small panels next to each other (draw them 340 units wide), else one panel below the other (1000 units wide).
+  // all = also call make(k) for the pairs that are too different to align.
+  // Same scale: make(k) must use the same axis for every pair. If it cannot, the words must say it.
+  function together(id, { name, words = '', key, side = false, all = false, more = {} }, make) {
+    const list = pairNames.map(k => [k, all || isOpen(k) ? make(k) : none(farWords(k))]), drawn = list.filter(([, q]) => q.body);
+    if (!drawn.length) return noGraph(id, name, [...new Set(list.map(([, q]) => q.none))].join('<br>'));
+    if (!three && !side) { const q = list[0][1]; return figure(id, q.title, q.words || words, q.body, key || q.key, q.data, { k: list[0][0], ...more, ...q.more }); }
+    const [first, shown] = drawn[0], data = drawn.filter(([, q]) => q.data);
+    const one = ([k, q]) => `<div class="panel" id="${id}-${k}"><p class="panel-title">${pairBadges(k)} ${q.body ? q.title || '' : ''}</p>${q.body ? (q.words ? `<p class="words">${q.words}</p>` : '') + q.body : `<p class="none">${q.none}</p>`}</div>`;
+    return `<figure id="${id}"><figcaption>${name}</figcaption>${words ? `<p class="words">${words}</p>` : ''}<div class="${side ? 'side' : 'stack'}">${list.map(one).join('')}</div>${under([explain(key || shown.key, { k: first, panels: true, ...more, ...shown.more })]
+      .concat(data.length ? [toggle('The exact numbers', 'Close the numbers', 'numbers', data.map(([k, q]) => `<div data-part="${k}"><h4>${pairBadges(k)}</h4>${table(...q.data)}</div>`).join('') + saveTable(id.replace(/^fig-/, '')))] : []))}</figure>`;
+  }
+  // One list for each pair, below each other. make(k) returns { title, words, head, rows, all } or none(...).
+  function pairTables(id, name, words, make, { all = false } = {}) {
+    const list = pairNames.map(k => [k, all || isOpen(k) ? make(k) : none(farWords(k))]), short = id.replace(/^tab-/, '');
+    const inner = ([k, q]) => (q.none ? `<p class="none">${q.none}</p>` : `${q.words ? `<p class="words">${q.words}</p>` : ''}${table(q.head, q.rows, q.cls)}${saveTable(three ? `${k}_${short}` : short, q.all)}`);
+    if (!three) return `<div class="tableblock" id="${id}"><h3>${list[0][1].title || name}</h3>${words ? `<p class="words">${words}</p>` : ''}${inner(list[0])}</div>`;
+    return `<div class="tableblock" id="${id}"><h3>${name}</h3>${words ? `<p class="words">${words}</p>` : ''}${list.map(([k, q]) => `<div class="panel" id="${id}-${k}"><p class="panel-title">${pairBadges(k)} ${q.title || ''}</p>${inner([k, q])}</div>`).join('')}</div>`;
+  }
+  // One table with all genomes and all pairs as columns.
+  // rows = [{ group: html }, or { name, note, of(g), pair(p, k), closed: true }]. "closed" = also ask for pairs that are too different to align.
+  function wideTable(id, title, words, rows, { caption = 'h3', first = 'Measure' } = {}) {
+    const ofGenomes = rows.some(r => r.of), ofPairs = rows.some(r => r.pair), columns = (ofGenomes ? G.length : 0) + (ofPairs ? pairNames.length : 0);
+    const td = (v, start) => `<td class="${v === undefined || v === null || v === '' ? 'empty' : ''}${start ? ' start' : ''}">${v ?? ''}</td>`;
+    const html = rows.map(r => (r.group ? `<tr class="group"><th scope="rowgroup" colspan="${columns + 1}">${r.group}</th></tr>`
+      : `<tr><th scope="row">${r.name}${r.note ? `<span class="note-of">${r.note}</span>` : ''}</th>${ofGenomes ? G.map(g => td(r.of?.(g))).join('') : ''}${ofPairs ? pairNames.map((k, i) => td(r.pair ? (r.closed || isOpen(k) ? r.pair(P(k), k) : '<span class="none">not given</span>') : undefined, i === 0 && ofGenomes)).join('') : ''}</tr>`)).join('');
+    return `<div class="tableblock wide" id="${id}">${title ? `<${caption}>${title}</${caption}>` : ''}${words ? `<p class="words">${words}</p>` : ''}<div class="scroll"><table class="matrix"><thead><tr><th scope="col">${first}</th>${ofGenomes ? G.map(g => `<th scope="col">${badge(g.label)}</th>`).join('') : ''}${ofPairs ? pairNames.map((k, i) => `<th scope="col"${i === 0 && ofGenomes ? ' class="start"' : ''}>${pairBadges(k)}</th>`).join('') : ''}</tr></thead><tbody>${html}</tbody></table></div>${saveTable(id.replace(/^tab-/, ''))}</div>`;
+  }
+
+  // ----- building blocks: the pattern of a level -----
+  const LEVEL = { size: 1, kmers: 2, synteny: 3, landscape: 4, events: 5, letters: 6, proteins: 7 };
+  const TITLE = { size: 'How big are they, and what are they made of?', kmers: 'How much sequence do they share?', synteny: 'Are the same pieces in the same order?', landscape: 'Where are the differences?', events: 'Which larger pieces are extra, missing or moved?', letters: 'Which bases changed, and into what?', proteins: 'What happens to the proteins?', reads: 'Do the reads agree?', three: 'Which genome is the odd one out?' };
+  const SEE = {
+    size: 'You see: the whole genome. You do not see: any single base.', kmers: 'You see: words of 21 bases. You do not see: where they are.',
+    synteny: 'You see: blocks of the genomes, and their order. You do not see: single SNPs.', landscape: 'You see: from the whole genome down to one base.',
+    events: 'You see: differences of 50 bases or more. You do not see: SNPs.', letters: 'You see: every SNP and every indel.',
+    proteins: 'You see: predicted proteins. You do not see: their function.', reads: 'You see: how often each 21-mer of an assembly occurs in the reads.',
+    three: results.three ? `You see: ${num(results.three.core)} bases that are aligned in all three genomes.` : 'You see: the three pairs together.',
+  };
+  const seenList = seen => `<ul class="seen">${seen.map(q => `<li>${who(q.who)} <span>${esc(q.text)}</span></li>`).join('')}</ul>`;
+  // The step box: why we ask, what we see, what it means, what is still open. All words come from the engine.
+  function stepBox(id) {
+    const step = conclusion.chain.find(q => q.id === id);
+    if (!step) return '';
+    const part = (name, cls, inner) => (inner ? `<div class="${cls}"><h3>${name}</h3>${inner}</div>` : ''), p = t => (t ? `<p>${esc(t)}</p>` : '');
+    return `<div class="step">${part('Why we ask', 'because', p(step.because))}${part('What we see', 'see-now', seenList(step.seen))}${part('What it means', 'means', p(step.means))}${part('Still open', 'open', p(step.open))}</div>`;
+  }
+  // Each question of a level once, with the answers of all pairs. The same answer for all pairs is written one time.
+  function answers(id) {
+    const list = [];
+    for (const k of pairNames) for (const x of QUESTIONS[id](facts(k))) {
+      let q = list.find(o => o.q === x.q);
+      if (!q) list.push(q = { q: x.q, sets: [] });
+      const same = q.sets.find(o => o.a === x.a);
+      if (same) same.pairs.push(k); else q.sets.push({ ...x, pairs: [k] });
+    }
+    const link = x => `<a class="see" href="#${x.at}">${x.see}</a>`;
+    return `<dl class="answers">${list.map(({ q, sets }) => {
+      const mores = [...new Set(sets.map(x => x.more).filter(Boolean))], links = [...new Map(sets.map(x => [x.at, x])).values()], single = sets.length === 1 && (sets[0].one || sets[0].pairs.length === pairNames.length || !three);
+      if (single) return `<div><dt>${q}</dt><dd>${sets[0].a}${sets[0].more ? ` <span class="more">${sets[0].more}</span>` : ''} ${link(sets[0])}</dd></div>`;
+      return `<div><dt>${q}</dt>${sets.map(x => `<dd class="of-pair"><span class="pairs-of">${x.pairs.map(pairBadges).join(' ')}</span><span>${x.a}${mores.length > 1 && x.more ? ` <span class="more">${x.more}</span>` : ''}</span></dd>`).join('')}<dd>${mores.length === 1 ? `<span class="more">${mores[0]}</span> ` : ''}${links.map(link).join(' ')}</dd></div>`;
+    }).join('')}</dl>`;
+  }
+  // "More graphs and tables (n)": closed at the start, and drawn when it is opened. items = [['id of the graph', () => html], ...]
+  // One function may give more than one graph: ['fig-a fig-b', () => html].
+  const later = new Map();
+  const more = (id, items) => {
+    if (!items.length) return '';
+    later.set(id, items);
+    return `<details class="extra" data-more="${id}"><summary>More graphs and tables (${items.reduce((n, q) => n + q[0].split(' ').length, 0)})</summary><div></div></details>`;
+  };
+  const setting = name => `<li><b>${name} = ${SETTINGS[name].value}</b> (${{ published: 'published', tool: 'tool default', ours: 'our choice' }[SETTINGS[name].origin]}). ${esc(SETTINGS[name].why)}${SETTINGS[name].source ? ' ' + cite(SETTINGS[name].source) : ''}</li>`;
+  const method = (words, formulas, settings, linux, differs) => `<details class="method"><summary>Method, settings and Linux commands</summary><div>
+    ${words.map(t => `<p>${t}</p>`).join('')}${formulas.length ? `<ul class="formula">${formulas.map(f => `<li>${f}</li>`).join('')}</ul>` : ''}
+    ${settings.length ? `<h4>Settings</h4><ul>${settings.map(setting).join('')}</ul>` : ''}
+    ${linux.length ? `<h4>Do it yourself in Linux</h4><pre>${linux.map(esc).join('\n')}</pre>` : ''}
+    ${differs.length ? `<h4>Your number may differ, because</h4><ul>${differs.map(d => `<li>${d}</li>`).join('')}</ul>` : ''}</div></details>`;
+  const download = (kind, words, k) => `<button class="save" data-download="${kind}" data-k="${k}">${words}</button>`;
+  // One button for each pair: "Save all SNPs and indels (TSV):  A B   A C   B C"
+  const downloads = (kind, words, ok = () => true) => { const list = pairNames.filter(ok); return list.length ? `<p class="downloads">${list.map(k => download(kind, `${words}${three ? ` of ${k[0]} and ${k[1]}` : ''} (TSV)`, k)).join('')}</p>` : ''; };
+  // A whole level: key = the one or two important graphs, table = the table of all genomes and pairs, extra = items for "more"
+  function section(id, { key = '', table: main = '', extra = [], method: how = '' }) {
+    return `<section id="${id}"><header>${LEVEL[id] ? `<p class="level">Level ${LEVEL[id]} of 7</p>` : ''}<h2>${TITLE[id]}</h2><p class="resolution">${SEE[id]}</p></header>${stepBox(id)}${key}${main}<div class="ask-list"><h3>Questions and answers</h3>${answers(id)}</div>${more(id, extra)}${how}</section>`;
+  }
+
+  // ----- small graphs for a narrow column, 340 units wide -----
+  const small = (h, name, s, extra = '') => svg(340, h, name, s, extra);
+  // Horizontal bars. items = [label, value, fill, own text, more SVG attributes]. max = the end of the scale: give the same one to all panels.
+  function smallBars(name, items, left = 118, max = Math.max(1e-9, ...items.map(q => q[1]))) {
+    return small(items.length * 30 + 4, name, items.map(([label, v, fill, words, extra], i) => { const y = i * 30 + 3, w = v ? Math.max(2, (340 - left - 100) * v / max) : 0; return text(left - 8, y + 16, label, 'end', 'tick') + rect(left, y, w, 22, fill, `${label}: ${words || num(v)}`, extra) + text(left + w + 6, y + 16, words || num(v), 'start', 'tick'); }).join(''));
+  }
+  // Columns side by side. rows = { value, mark?, fill, tip? }; ticks = [index, text]
+  function smallColumns(name, rows, ticks, xTitle) {
+    const max = Math.max(1, ...rows.map(r => Math.max(r.value, r.mark || 0))), w = 340 / rows.length, y = v => 104 - 92 * v / max, X = i => w * (i + 0.5);
+    let s = rows.map((r, i) => (r.value ? rect(i * w + 0.4, Math.min(103, y(r.value)), Math.max(0.6, w - 0.8), Math.max(1, 104 - y(r.value)), r.fill) : '')).join('') + line(0, 104, 340, 104, COLOR.soft);
+    if (rows[0].mark !== undefined) s += curve(rows.map((r, i) => [X(i), y(r.mark)]), COLOR.ink, 1.5, 'stroke-dasharray="4 3"');
+    s += rows.map((r, i) => (r.tip ? rect(i * w, 10, w, 94, 'transparent', r.tip) : '')).join('');
+    return small(142, name, s + ticks.map(([i, t]) => (X(i) > 320 ? text(340, 119, t, 'end', 'tick') : text(Math.max(8, X(i)), 119, t, 'middle', 'tick'))).join('') + text(170, 138, xTitle, 'middle', 'tick'));
+  }
+  // A part of a whole for each row. rows = [label, part, all]. rest = the colour of the other part, white if it has no meaning of its own
+  const smallShares = (name, rows, fill, rest = '#fff') => small(rows.length * 30 + 4, name, rows.map(([label, part, all], i) => { const y = i * 30 + 3, w = all ? 150 * part / all : 0; return text(110, y + 16, label, 'end', 'tick') + (all ? rect(118, y, 150, 22, rest, '', `stroke="${COLOR.soft}"`) + rect(118, y, w, 22, fill(i), `${label}: ${pct(part / all, 1)}`) : '') + text(274, y + 16, all ? pct(part / all, 1) : 'none', 'start', 'tick'); }).join(''));
+
+  // ----- three genomes -----
+  // One sentence for the top of the report. "Odd one out": one genome alone has more than half of the positions.
+  const noTrio = () => (pairNames.some(k => results.pairs[k].copies) ? 'One file contains the same sequence more than once. So 3GZ cannot say which genome is the odd one out.'
+    : `${pairNames.filter(k => results.pairs[k].mode === 'proteins').map(k => `${k[0]} and ${k[1]}`).join(', ')}: too different to align base by base. So 3GZ cannot count which genome is the odd one out. Compare the three pairs with each other instead.`);
+  function oddOne() {
+    const t = results.three;
+    if (!t) return noTrio();
+    const all = t.oddA + t.oddB + t.oddC + t.allDiffer, [l, v] = [['A', t.oddA], ['B', t.oddB], ['C', t.oddC]].sort((x, y) => y[1] - x[1])[0];
+    if (!all) return `The three genomes have the same base at all ${num(t.core)} positions that align in all of them.`;
+    if (v <= all / 2) return `No genome is the odd one out. The ${num(all)} positions where the genomes do not agree are spread over all three.`;
+    return `<b>Genome ${l} is the odd one out.</b> The genomes do not agree at ${many(all, 'position')}. At ${num(v)} of them, only genome ${l} differs.`;
+  }
+
+  // The numbers that explain.js needs for the questions and answers of one pair
+  const closed = () => [
+    { q: 'Why is this level closed for this pair?', a: tooFar(k), more: `3GZ needs an ANI of ${LIMITS.minAni.value}% or more, and ${100 * LIMITS.minAf.value}% or more of one genome must align.`, at: 'fig-dotplot', see: 'Graph: dot plot' },
+    { q: 'What can I use for this pair?', a: P(k).copies ? 'Remove the second copy of the sequence from the file, and start 3GZ again.' : `The proteins. ${P(k).aai === null ? 'But we found no matching proteins.' : `Their mean identity (AAI) is ${strong(identityText(P(k).aai))}, from ${many(P(k).proteinPairs, 'pair')}.`} The words of 21 bases (level 2) and the composition (level 1) work for every pair, too.`, more: '', at: 'fig-proteins', see: 'Level 7: proteins' },
+    { q: 'Which genomes can I compare base by base?', a: `Genomes of the same species, or of close species. Their ANI is usually above ${LIMITS.lettersAni.value}%.`, more: `Between ${LIMITS.minAni.value}% and ${LIMITS.lettersAni.value}% 3GZ gives a list, with a warning.`, at: 'about', see: 'Limits and sources' }];
+  const facts = k => ({ G, three, results, pairNames, p: P(k), a: P(k).first, b: P(k).second, detail: D(k), genome, place: cell, skew, genes, silent, families, oddOne, snpRate, rateText, mobile: l => mobile(l, k), gcText, spread: () => spread(k), gaps: () => gaps(k), blocks: () => blocks(k), topWindows: () => topWindows(k),
+    longestGap: () => longestGap(k), pieces: () => pieces(k), changes: () => changes(k), classes: () => classes(k), changedGenes: () => changedGenes(k), inside: () => inside(k), alone: side => alone(side, k), closed: () => closed(k) });
+
+  return { results, detail, G, labels, pairNames, three, genome, seqOf, orfsOf, P, D, isOpen, openPairs, conclusion, badge, pairBadges, who, shortName,
+    once, skew, genes, contigs, tetra, silent, spread, gaps, blocks, indelsOf, masks, trio, families, genesIn, geneNames, gcOf, changes, changedGenes, inside, alone, classes, windowPlace, topWindows, longestGap, snpRate, rateText, gcText,
+    span, xOf, where, cell, strandSign, across, goTo, goMark, clickable, lens, placeTicks, binPlace, effectWords, TYPE_WORDS, zoneWords, amino, cite, farWords, farNote,
+    events, elsewhere, mobile, pieces, KINDS, kindFill, density, track, rateTip, highest, poissonRows,
+    toggle, explain, table, saveTable, full, figure, noGraph, tableBlock, panel, none, together, pairTables, wideTable,
+    LEVEL, TITLE, seenList, stepBox, answers, later, more, method, download, downloads, section, small, smallBars, smallColumns, smallShares, noTrio, oddOne, facts };
+}
