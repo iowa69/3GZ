@@ -37,10 +37,10 @@ PARTS.letters = R => {
   // ----- more -----
   // The first differences of each pair. A short list is complete. The file has all of them.
   const callTables = () => pairTables('tab-calls', 'The list of SNPs and indels', 'The differences along the genome. A list with 100 differences or fewer is complete. Click a row to see it in level 4. The buttons under the table of this level save all of them.', k => {
-    const p = P(k), list = D(k).variants, [a, b] = k, shown = list.length <= 100 ? list.length : 10;
+    const p = P(k), list = D(k).variants, [a, b] = k, shown = list.length <= 100 ? list.length : 10, at = list.length - known(k).length;
     if (!list.length) return none(`No SNPs and no indels. We compared ${num(p.matches)} bases, one by one.`);
     const read = list.some(v => v.readA > 0 || v.readB > 0), cut = q => (q.length > 10 ? `${q.slice(0, 7)}... (${num(q.length)})` : q);
-    return { title: (three ? '' : 'SNPs and indels: ') + (list.length > shown ? `${three ? 'The' : 'the'} first ${shown} of ${num(list.length)}` : allOf(list.length, 'difference').replace(/^./, c => (three ? c : c.toLowerCase()))), head: [`Position in ${a}`, 'Type', a, b, `Position in ${b}`, 'Effect on the protein', 'Zone'].concat(read ? ['Reads'] : []),
+    return { title: (three ? '' : 'SNPs and indels: ') + (list.length > shown ? `${three ? 'The' : 'the'} first ${shown} of ${num(list.length)}` : allOf(list.length - at, 'difference').replace(/^./, c => (three ? c : c.toLowerCase())) + (at ? ` and ${many(at, 'assembly gap')}` : '')), head: [`Position in ${a}`, 'Type', a, b, `Position in ${b}`, 'Effect on the protein', 'Zone'].concat(read ? ['Reads'] : []),
       rows: list.slice(0, shown).map(v => {
         const [ref, alt] = variantAlleles(v, seqOf(a), seqOf(b), D(k).blocks[v.block].strand);
         return { go: goTo(k, v.a), cells: [cell(a, v.a), TYPE_WORDS[v.type], `<code class="nowrap">${cut(ref)}</code>`, `<code class="nowrap">${cut(alt)}</code>`, cell(b, v.b), effectWords(v) + (v.type === SNP && v.orf >= 0 ? ` (${aminoName(v.aaFrom)} to ${aminoName(v.aaTo)})` : ''), zoneWords(v.zone)].concat(read ? [[['readA', a], ['readB', b]].filter(([q]) => v[q] > 0).map(([q, l]) => `${l}: ${VERDICT[v[q]]}`).join('; ')] : []) };
