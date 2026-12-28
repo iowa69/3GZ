@@ -26,12 +26,13 @@ PARTS.reads = R => {
   });
   const quality = () => {
     const longest = Math.max(...list.map(g => g.reads.quality.length)), W = 1000, H = 250, x = i => 60 + 925 * i / Math.max(1, longest - 1), y = v => 24 + 170 * (1 - Math.min(45, v) / 45), mean = q => (q.length ? sumOf(q) / q.length : 0);
+    const same = (f, by = '') => { const all = [...new Set(list.map(f))]; return listOf(all.map(v => `${v} ${by ? '' : '('}${by}${listOf(list.filter(g => f(g) === v).map(g => g.label))}${by ? '' : ')'}`)); };       // equal values of several genomes stand once
     if (!longest) return noGraph('fig-quality', 'Quality of the reads', 'The files have no quality scores.');
     let s = [0, 10, 20, 30, 40].map(t => line(60, y(t), 985, y(t)) + text(52, y(t) + 5, String(t), 'end', 'tick')).join('');
     list.forEach((g, i) => { const q = g.reads.quality; s += curve(q.map((v, j) => [x(j), y(v)]), COLOR[g.label], 3, ['', 'stroke-dasharray="12 5"', 'stroke-dasharray="3 5"']['ABC'.indexOf(g.label)]) + text(70 + i * 210, y(4), `${g.label}: mean ${fix(mean(q), 1)}`, 'start', 'halo'); });
     s += text(60, 214, '1', 'start', 'tick') + text(985, 214, longest === 500 ? '500 and more' : String(longest), 'end', 'tick') + text(520, H - 8, 'Position in the read (base)', 'middle', 'axis') + text(60, 15, 'Mean quality score (Phred)', 'start', 'axis');
     const every = Math.ceil(longest / 50), rows = Array.from({ length: longest }, (_, i) => i).filter(i => i % every === 0 || i === longest - 1);
-    return figure('fig-quality', `Quality of the reads: the mean is ${listOf(list.map(g => `${fix(mean(g.reads.quality), 1)} for ${g.label}`))}`, `The line is the mean score at each position of the reads. The scores predict one error in ${listOf(list.map(g => `${num(1 / Math.max(1e-9, g.reads.meanError))} bases (${g.label})`))}.`, svg(W, H, 'Read quality', s), 'quality', [['Position in the read', ...list.map(g => `Mean score, reads of ${g.label}`)], rows.map(i => [i + 1, ...list.map(g => (g.reads.quality[i] === undefined ? '-' : fix(g.reads.quality[i], 2)))])]);
+    return figure('fig-quality', `Quality of the reads: the mean is ${same(g => fix(mean(g.reads.quality), 1), 'for ')}`, `The line is the mean score at each position of the reads. The scores predict one error in ${same(g => `${num(1 / Math.max(1e-9, g.reads.meanError))} bases`)}.`, svg(W, H, 'Read quality', s), 'quality', [['Position in the read', ...list.map(g => `Mean score, reads of ${g.label}`)], rows.map(i => [i + 1, ...list.map(g => (g.reads.quality[i] === undefined ? '-' : fix(g.reads.quality[i], 2)))])]);
   };
   // The depth along each genome: the median of each window, divided by the median of the whole genome
   const windowsOf = g => { const out = []; for (const c of seqOf(g.label).contigs) for (let from = 0; from < c.length; from += g.gcWindow) out.push({ from: c.start + from, to: c.start + Math.min(c.length, from + g.gcWindow) - 1 }); return out; };

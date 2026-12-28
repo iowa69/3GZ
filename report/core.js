@@ -386,9 +386,9 @@ function createContext(results, detail) {
     }
     const link = x => `<a class="see" href="#${x.at}">${x.see}</a>`;
     return `<dl class="answers">${list.map(({ q, sets }) => {
-      const mores = [...new Set(sets.map(x => x.more).filter(Boolean))], links = [...new Map(sets.map(x => [x.at, x])).values()], single = sets.length === 1 && (sets[0].one || sets[0].pairs.length === pairNames.length || !three);
+      const mores = [...new Set(sets.map(x => x.more).filter(Boolean))], having = m => sets.filter(x => x.more === m), links = [...new Map(sets.map(x => [x.at, x])).values()], single = sets.length === 1 && (sets[0].one || sets[0].pairs.length === pairNames.length || !three);
       if (single) return `<div><dt>${q}</dt><dd>${sets[0].a}${sets[0].more ? ` <span class="more">${sets[0].more}</span>` : ''} ${link(sets[0])}</dd></div>`;
-      return `<div><dt>${q}</dt>${sets.map(x => `<dd class="of-pair"><span class="pairs-of">${x.pairs.map(pairBadges).join(' ')}</span><span>${x.a}${mores.length > 1 && x.more ? ` <span class="more">${x.more}</span>` : ''}</span></dd>`).join('')}<dd>${mores.length === 1 ? `<span class="more">${mores[0]}</span> ` : ''}${links.map(link).join(' ')}</dd></div>`;
+      return `<div><dt>${q}</dt>${sets.map(x => `<dd class="of-pair"><span class="pairs-of">${x.pairs.map(pairBadges).join(' ')}</span><span>${x.a}${mores.length > 1 && x.more && having(x.more).length === 1 ? ` <span class="more">${x.more}</span>` : ''}</span></dd>`).join('')}<dd>${mores.filter(m => mores.length === 1 || having(m).length > 1).map(m => `<span class="more">${mores.length === 1 ? '' : `<span class="pairs-of">${having(m).flatMap(x => x.pairs).map(pairBadges).join(' ')}</span> `}${m}</span> `).join('')}${links.map(link).join(' ')}</dd></div>`;
     }).join('')}</dl>`;
   }
   // "More graphs and tables (n)": closed at the start, and drawn when it is opened. items = [['id of the graph', () => html], ...]
