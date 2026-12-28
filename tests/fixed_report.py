@@ -368,7 +368,8 @@ else:
 
 x, y, _, _ = CASES["100 N for 1,800 bases"]
 one, many = run(x, [y[:50000], turn(y[50000:])], third, threads=1), run(x, [y[:50000], turn(y[50000:])], third, threads=7)
-check("1 thread and 7 threads: the same results and the same report", [] if one.text == many.text and one.html == many.html else ["different"])
+without_time = lambda html: re.sub(r'"made":"[^"]*"|Made on [^.<]*\.', "", html)          # the report says two times in which minute it was made
+check("1 thread and 7 threads: the same results and the same report", [] if one.text == many.text and without_time(one.html) == without_time(many.html) else ["different"])
 
 print("\nAll passed." if not bad else f"\n{bad} FAILED.")
 sys.exit(1 if bad else 0)
