@@ -21,7 +21,7 @@
 .actions { display: flex; flex-wrap: wrap; gap: 14px; margin: 18px 0 10px; } .actions button { padding: 11px 24px; font-size: 20px; }
 .actions button:disabled { opacity: .45; cursor: not-allowed; }
 .hint { color: var(--soft); min-height: 1.6em; }
-.progress { padding: 4px 0 12px; } .progress p { margin: 8px 0; max-width: none; } #step { font-weight: 700; font-size: 20px; }
+.progress { padding: 4px 0 12px; scroll-margin-bottom: 12px; } .progress p { margin: 8px 0; max-width: none; } #step { font-weight: 700; font-size: 20px; }
 .progress progress { width: 100%; height: 18px; appearance: none; -webkit-appearance: none; border: 0; border-radius: 9px; overflow: hidden; background: var(--same); }
 .progress progress::-webkit-progress-bar { background: var(--same); } .progress progress::-webkit-progress-value { background: var(--diff); } .progress progress::-moz-progress-bar { background: var(--diff); }
 #stop { margin-left: 12px; }

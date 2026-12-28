@@ -16,10 +16,10 @@
 
 1. Unzip the file and double-click `3GZ.html`. It opens in your browser. Nothing is installed, and it works offline.
 2. Click **Open the example**, or choose two or three assemblies (FASTA, `.fna`, also `.gz`).
-3. Add reads (FASTQ) if you have them. They are optional.
+3. Add reads (FASTQ) if you have them. They are optional. Click **Compare the genomes**.
 4. Click **Save report**. The report is one HTML file. It opens without 3GZ, and you can hand it in.
 
-Your files never leave your computer. All zips contain the same program. Only the READ-ME-FIRST text is different.
+Your files never leave your computer. All zips contain the same `3GZ.html`. Only the READ-ME-FIRST text is different.
 
 ## What the report shows
 
@@ -44,11 +44,11 @@ See [docs/VALIDATION.md](docs/VALIDATION.md): what we tested, the comparison wit
 | Path | What it is |
 |---|---|
 | `src/` | The source code: plain JavaScript, no libraries. |
-| `build.mjs` | Joins the source files into the program: `node build.mjs`. |
+| `build.mjs` | Joins the source files into `dist/3GZ.html`: `node build.mjs`. |
 | `package.mjs` | Makes the zips and their SHA-256: `node package.mjs`. |
 | `cli.mjs` | The same engine as a command (Node.js 20 or newer). See `docs/CONTRACT.md`. |
 | `tests/` | Tests with planted changes, and a test in real browsers. |
-| `examples/` | The three example genomes. They are also inside the program. |
+| `examples/` | The three example genomes. They are also inside `3GZ.html`. |
 
 `src/config.js` holds every setting and every published limit, with its source. The engine files run in this order: `gzip` and `fasta` (read files), `kmers` (shared words), `anchors` (exact matches and chains), `align` (base by base), `variants` (SNPs, indels, segments), `proteins`, `reads`, `compare` (joins all steps), `tables` (TSV files).
 

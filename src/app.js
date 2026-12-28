@@ -32,7 +32,7 @@ function startEngine(genomes, progress) {
   const finished = new Promise((resolve, reject) => {
     const end = () => { if (worker) worker.terminate(); URL.revokeObjectURL(address); };
     const refuse = (text, stack) => { end(); const error = isMemoryError(text) ? new InputError(NO_MEMORY) : new Error(text); error.detail = stack; reject(error); };
-    stop = () => { end(); reject(new InputError('The comparison was stopped. Your files are still selected.')); };
+    stop = () => { end(); reject(new InputError('The comparison was stopped.')); };
     worker = new Worker(address);
     worker.onerror = e => { e.preventDefault(); refuse(e.message || 'The background worker did not start.'); };
     worker.onmessageerror = () => refuse('Array buffer allocation failed: the results did not reach the page.');
@@ -89,7 +89,7 @@ const sameFile = (x, y) => x.name === y.name && x.size === y.size && x.lastModif
 function showFiles() {
   for (const label of 'ABC') {
     const c = chosen[label], card = document.querySelector(`[data-card="${label}"]`);
-    $(`fasta-${label}`).textContent = c.fasta ? `${c.fasta.name} (${(c.fasta.size / 1e6).toFixed(1)} MB)` : 'No file yet';
+    $(`fasta-${label}`).textContent = c.fasta ? `${c.fasta.name} (${c.fasta.size < 1e6 ? Math.ceil(c.fasta.size / 1000) + ' kB' : (c.fasta.size / 1e6).toFixed(1) + ' MB'})` : 'No file yet';
     $(`reads-${label}`).textContent = c.reads.length ? c.reads.map(f => f.name).join(', ') : 'No reads (optional)';
     card.classList.toggle('ready', !!c.fasta);
     card.querySelector('[data-clear]').hidden = !c.fasta && !c.reads.length;
@@ -99,7 +99,7 @@ function showFiles() {
   $('actions').hidden = !!running; $('progress').hidden = !running;
   $('run').disabled = !next.ready;
   $('hint').textContent = running ? '' : next.hint || '';
-  if (next.problem) fail(next.problem);
+  if (next.problem && !running) fail(next.problem);
 }
 const looksLikeReads = file => /\.(fastq|fq)(\.gz)?$/i.test(file.name);
 function addFiles(label, files, kind) {
@@ -145,6 +145,7 @@ async function run(genomes) {
   try {
     running = startEngine(genomes, progress);
     showFiles();
+    $('progress').scrollIntoView({ block: 'nearest' });
     const { results, detail } = await running.finished;
     progress('Building the report');
     await new Promise(ok => setTimeout(ok, 30));           // let the browser show this step first

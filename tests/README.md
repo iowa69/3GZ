@@ -36,7 +36,7 @@ not read the engine. They are in another language, so the same mistake is less l
 
     python3 tests/review_cases.py                        # 36 small cases from the code reviews (15 seconds)
     node tests/same_result.mjs                           # the result checksums in tests/expected.json
-    node tests/browser_test.mjs chrome dist/3GZ.html     # the program in a real browser, needs its driver
+    node tests/browser_test.mjs chrome dist/3GZ.html     # 3GZ in a real browser, needs its driver
 
 `browser_test.mjs` works with chrome, edge, firefox and safari. It chooses files, runs the example, stops a
 run, saves a report and opens the saved report again. `tests/browser/` has its small simulated files.

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // package.mjs - puts dist/3GZ.html into one zip for each system, and writes the SHA-256 of each file.
-// All zips contain the same program. Only READ-ME-FIRST.txt is different. Run "node build.mjs" first.
+// All zips contain the same 3GZ.html. Only READ-ME-FIRST.txt is different. Run "node build.mjs" first.
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { version } from './build.mjs';
@@ -17,7 +17,8 @@ const readMe = system => `3GZ - Trio Genome Zoom, version ${VERSION}
 3GZ compares two or three bacterial genome assemblies, and no more.
 
 ${start[system].join('\n')}
-3. Click "Open the example". Or choose your own FASTA files.
+3. Click "Open the example". Or choose your own FASTA files, and then click
+   "Compare the genomes".
 4. Click "Save report". The report goes to your Downloads folder.
 
 GOOD TO KNOW
@@ -35,7 +36,7 @@ const licence = `${text('LICENSE').trim()}
 ${'-'.repeat(75)}
 PARTS BY OTHERS
 
-${text('THIRD-PARTY.md').replace(/^# .*\n/, '').replace(/[*`]/g, '').trim()}
+${text('THIRD-PARTY.md').replace(/^# .*\n/, '').replace(/[*`]/g, '').replace('see src/fonts/OFL.txt', 'see the end of this file').trim()}
 
 ${'-'.repeat(75)}
 ${text('src/fonts/OFL.txt').trim()}

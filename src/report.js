@@ -71,9 +71,9 @@ function renderReport(root, results, detail, options = {}) {
   function notSure() {
     const p = P(), out = [];
     const withReads = [p.first, p.second].filter(l => genome(l).reads);
-    const same = p.sameLetters || p.sameCircle;
-    if (withReads.length === 0) out.push(same ? '<b>Are the assemblies correct?</b> No reads were given. The two files agree, but both could contain the same error. FASTQ files of the same samples would help.'
-      : '<b>Real differences or assembly errors?</b> No reads were given. We compare two assemblies. Some differences may be errors. Add the FASTQ files of the same samples to test them.');
+    const same = p.sameLetters || p.sameCircle, none = `No reads were given for genome ${p.first} and genome ${p.second}.`;
+    if (withReads.length === 0) out.push(same ? `<b>Are the assemblies correct?</b> ${none} The two files agree, but both could contain the same error. FASTQ files of the same samples would help.`
+      : `<b>Real differences or assembly errors?</b> ${none} We compare two assemblies. Some differences may be errors. Add the FASTQ files of the same samples to test them.`);
     else if (withReads.length === 1) out.push(`<b>Only genome ${withReads[0]} has reads.</b> We cannot check the bases of genome ${withReads[0] === p.first ? p.second : p.first}.`);
     for (const l of withReads) {
       const r = p.reads[l];
@@ -128,7 +128,7 @@ function renderReport(root, results, detail, options = {}) {
         s += rect(x + (x > 40 && w > 4 ? 1.5 : 0), y, Math.max(1, w), 56, fill, `${num(v)} bases: ${name} (${pct(v / length)})`, fill === '#fff' ? `stroke="${COLOR.soft}"` : '');
         x += w;
       }
-      const parts = [`${num(L.same)} same`, `${num(L.snp)} ${p.mode === 'proteins' ? 'mismatches' : 'SNPs'}`, `${num(L.indel + L.unaligned)} without a partner`].concat(L.unknown ? [`${num(L.unknown)} unknown`] : []);
+      const parts = [`${num(L.same)} same`, many(L.snp, p.mode === 'proteins' ? 'mismatch' : 'SNP', p.mode === 'proteins' ? 'mismatches' : 'SNPs'), `${num(L.indel + L.unaligned)} without a partner`].concat(L.unknown ? [`${num(L.unknown)} unknown`] : []);
       s += text(40, y + 80, `${parts.join(' + ')} = ${num(length)} bases`, 'start', 'value');
     });
     return svg(W, 206, `All bases of genome ${p.first} and genome ${p.second}, counted once`, s);
@@ -338,10 +338,10 @@ function renderReport(root, results, detail, options = {}) {
     const low = 80, bins = Array.from({ length: 41 }, (_, i) => ({ from: low + i * 0.5, value: 0 }));
     let used = 0, perfect = 0;
     w.aligned.forEach((n, i) => { if (n < 500) return; used++; const id = 100 - 100 * w.snps[i] / n; if (w.snps[i] === 0) perfect++; bins[Math.max(0, Math.min(40, Math.floor((id - low) * 2)))].value++; });
-    const items = bins.map((b, i) => ({ value: b.value, label: i % 4 === 0 ? b.from + '%' : '', fill: i === 40 ? COLOR.same : COLOR.diff, tip: `${b.value} windows: ${i === 40 ? '100%' : `${b.from}% to ${b.from + 0.5}%`}` }));
+    const items = bins.map((b, i) => ({ value: b.value, label: i % 4 === 0 ? b.from + '%' : '', fill: i === 40 ? COLOR.same : COLOR.diff, tip: `${many(b.value, 'window')}: ${i === 40 ? '100%' : `${b.from}% to ${b.from + 0.5}%`}` }));
     return section('landscape', 'Where are the differences?', 'You see: from the whole genome down to one base. Click a view, or use the arrow buttons.',
       `<figure class="zoomer"><figcaption>One place, three scales</figcaption><div class="steps"><button data-step="-1">Previous difference</button><button data-step="1">Next difference</button><label>Go to position <input id="goto" size="16" autocomplete="off"></label><button data-goto>Go</button><span id="goto-note" role="status"></span></div><div id="zoomer"></div>${explain('zoom')}</figure>`
-      + figure(`Identity of ${num(used)} windows of 1,000 bases (grey bar: windows with no SNP, ${num(perfect)})`, barChart({ items, xTitle: 'Identity of the window', yTitle: 'Windows', label: 'Identity of windows' }), 'identity')
+      + figure(`Identity of ${many(used, 'window')} of 1,000 bases (grey bar: windows with no SNP, ${num(perfect)})`, barChart({ items, xTitle: 'Identity of the window', yTitle: 'Windows', label: 'Identity of windows' }), 'identity')
       + table(['Measure', 'Value'], [['ANI (our method)', identityText(p.ani)], ['Aligned part', `${pct(p.afA)} of ${p.first}, ${pct(p.afB)} of ${p.second}`], ['SNPs per 1,000 aligned bases', fix(1000 * p.snps / (p.matches + p.snps), 3)], ['Distance corrected for repeated changes (Jukes-Cantor)', p.distanceJC === null ? 'not available' : fix(p.distanceJC, 6)]])
       + method(['Between two anchors we align every base with dynamic programming (affine gaps). A stretch below 80% identity is not used for SNPs. It becomes a "divergent" segment (level 5). At the ends of a block we continue base by base with a stricter score. If a contig ends there, we also try its other end, because the genome may be a circle.',
         `${LIMITS.speciesAni.text} ${cite('richter2009')}, ${cite('goris2007')}. ${LIMITS.gapLow.text} ${cite('jain2018')}. This limit is debated: ${cite('murray2021')}. ${LIMITS.strainAni.text} ${cite('rodriguez2024')}. ${LIMITS.lettersAni.text} ${cite('yoon2017')}. ${LIMITS.minAf.text} ${cite('shaw2023')}.`],
@@ -363,10 +363,10 @@ function renderReport(root, results, detail, options = {}) {
       s += text(W - 100, y - 2, num(own.length), 'start', 'value') + text(W - 100, y + 16, bp(own.reduce((q, e) => q + e.length, 0)), 'start', 'tick');
     });
     s += text((L + W - 110) / 2, H - 6, 'Size (logarithmic)', 'middle', 'axis');
-    const warnFar = p.mode === 'proteins' ? `<div class="note"><p>These genomes are very different. Most segments are listed because they do not align, not because a piece was gained or lost.</p></div>` : '';
+    const warnFar = p.mode === 'proteins' && !p.copies ? `<div class="note"><p>These genomes are very different. Most segments are listed because they do not align, not because a piece was gained or lost.</p></div>` : '';
     if (!list.length) return section('events', 'Which larger pieces are extra, missing or moved?', 'You see: differences of 50 bases or more. You do not see: SNPs.', '<p>There is no structural difference of 50 bases or more.</p>');
     return section('events', 'Which larger pieces are extra, missing or moved?', 'You see: differences of 50 bases or more. You do not see: SNPs.',
-      warnFar + figure(`${num(list.length)} structural differences`, svg(W, H, 'Structural differences by size', s), 'events')
+      warnFar + figure(many(list.length, 'structural difference'), svg(W, H, 'Structural differences by size', s), 'events')
       + (list.length > 15 ? `<h3>The 15 largest of ${num(list.length)}</h3>` : '') + table(['Type', 'Genome', 'Position', 'Length', 'Note'], list.slice(0, 15).map(e => ({ go: e.focus ?? undefined, cells: [e.kind, badge(e.label), cell(e.label, e.start), num(e.length), esc(e.note)] }))) + download('segments', 'Save all unaligned segments (TSV)') + '<p class="small">This file has the unaligned segments only. Indels of 50 bases or more are in the file of level 6. Inverted and moved blocks are in the file of level 3.</p>'
       + method(['We list indels of 50 bases or more inside blocks, and all segments outside the blocks. Blocks and segments together contain every base exactly once.', '"Also found elsewhere" means: at least 80% of the 21-mers of this piece occur in the other genome. Then the piece is probably an extra copy of a repeat.', '"Divergent": both genomes have a piece here, of similar size (the shorter is at least half of the longer), but the pieces do not align at 80% identity.'], [], ['largeEvent', 'copyShare', 'pairedSize', 'breakIdentity', 'breakScore'], LINUX.events,
         ['other tools use other smallest sizes for a structural variant', 'the exact ends of a piece can move if its two ends are the same (a repeat)']));
@@ -384,7 +384,7 @@ function renderReport(root, results, detail, options = {}) {
         const v = p.snpsByChange[r * 4 + c], x = L + c * size, y = 64 + r * size;
         if (r === c) { s += rect(x + 1, y + 1, size - 2, size - 2, '#F3F5F8') + text(x + size / 2, y + size / 2 + 6, 'same', 'middle', 'tick'); continue; }
         const share = v / max, shade = ['#F7E3EC', '#E2A9C3', '#C25E8B', '#8B0F50'][Math.min(3, Math.floor(share * 3.999))], transition = (r + c) % 2 === 0;
-        s += rect(x + 1, y + 1, size - 2, size - 2, shade, `Base ${'ACGT'[r]} in genome ${p.first}, base ${'ACGT'[c]} in genome ${p.second}: ${num(v)} SNPs (${transition ? 'transition' : 'transversion'})`, transition ? `stroke="${COLOR.ink}" stroke-width="3"` : '');
+        s += rect(x + 1, y + 1, size - 2, size - 2, shade, `Base ${'ACGT'[r]} in genome ${p.first}, base ${'ACGT'[c]} in genome ${p.second}: ${many(v, 'SNP')} (${transition ? 'transition' : 'transversion'})`, transition ? `stroke="${COLOR.ink}" stroke-width="3"` : '');
         s += `<text x="${x + size / 2}" y="${y + size / 2 + 7}" text-anchor="middle" class="cell" style="fill:${share >= 0.5 ? '#fff' : COLOR.ink}" pointer-events="none">${num(v)}</text>`;
       }
     }
@@ -399,20 +399,20 @@ function renderReport(root, results, detail, options = {}) {
     let t = '';
     [...lengths, 0].forEach((n, i) => {
       const x = 60 + i * 30, up = n ? ins(n) : longer('+'), down = n ? del(n) : longer('-'), h = v => (v ? Math.max(2, 118 * v / high) : 0), name = n ? `${n} base${n > 1 ? 's' : ''}` : `more than ${N} bases`;
-      t += rect(x, mid - h(up), 26, h(up), fillOf(p.second)) + rect(x, mid + 26, 26, h(down), fillOf(p.first)) + rect(x, 20, 28, 290, 'transparent', `${name}: ${up} insertions, ${down} deletions`);
+      t += rect(x, mid - h(up), 26, h(up), fillOf(p.second)) + rect(x, mid + 26, 26, h(down), fillOf(p.first)) + rect(x, 20, 28, 290, 'transparent', `${name}: ${many(up, 'insertion')}, ${many(down, 'deletion')}`);
       t += text(x + 13, mid + 19, n || '>30', 'middle', n % 3 === 0 && n ? 'tick strong' : 'tick');
       if (up && (up === high || n === 1 || !n)) t += text(x + 13, mid - h(up) - 5, num(up), 'middle', 'tick');
       if (down && (down === high || n === 1 || !n)) t += text(x + 13, mid + 42 + h(down), num(down), 'middle', 'tick');
     });
-    t += text(60, 16, `Extra bases in ${p.second} (${num(p.ins)} insertions, ${num(p.insBases)} bases)`, 'start', 'axis') + text(60, H - 6, `Extra bases in ${p.first} (${num(p.del)} deletions, ${num(p.delBases)} bases). Bold lengths keep the reading frame.`, 'start', 'axis');
+    t += text(60, 16, `Extra bases in ${p.second} (${many(p.ins, 'insertion')}, ${many(p.insBases, 'base')})`, 'start', 'axis') + text(60, H - 6, `Extra bases in ${p.first} (${many(p.del, 'deletion')}, ${many(p.delBases, 'base')}). Bold lengths keep the reading frame.`, 'start', 'axis');
 
     const zones = {};
     for (const v of d.variants) for (const z of zoneText(v.zone).split(',')) { zones[z] = zones[z] || [0, 0]; zones[z][v.type === SNP ? 0 : 1]++; }
     const zoneName = { clear: 'Clear: no warning', repeat: 'In a repeat, or the allele also exists elsewhere', contig_end: 'Within 100 bases of a contig end', homopolymer: 'Indel in a run of 6 or more equal bases', cluster: 'Less than 21 bases from another difference' };
     return section('letters', 'Which bases changed, and into what?', 'You see: every SNP and every indel.',
       `<div id="calllist"></div>${download('variants', 'Save all SNPs and indels (TSV)')}`
-      + figure(`${num(p.snps)} SNPs by type of change`, svg(1000, 448, 'SNPs by type of change', s), 'matrix')
-      + figure(`${num(p.ins + p.del)} indels by length`, svg(W, H, 'Indels by length', t), 'indels')
+      + figure(`${many(p.snps, 'SNP')} by type of change`, svg(1000, 448, 'SNPs by type of change', s), 'matrix')
+      + figure(`${many(p.ins + p.del, 'indel')} by length`, svg(W, H, 'Indels by length', t), 'indels')
       + '<h3>How certain is each call?</h3>' + table(['Zone', 'SNPs', 'Indels'], Object.keys(zoneName).filter(z => zones[z]).map(z => [zoneName[z], num(zones[z][0]), num(zones[z][1])])) + '<p class="small">One difference can be in more than one zone.</p>'
       + method([`Each column of the alignment with two different known bases is one SNP. Neighbouring SNPs are counted one by one. Indels are moved as far left as possible (${cite('tan2015')}). An unknown letter (N) is never a match and never a SNP.`], ['Ts/Tv = (A-G + C-T changes) / all other changes'], ['endZone', 'homopolymer', 'k'], LINUX.letters,
         ['dnadiff counts each indel base: a deletion of 10 bases counts as 10', 'MUMmer does not move indels to the left. Its position can differ inside a repeat', 'the preset of minimap2 matters. Example: <i>B. subtilis</i> 168 and natto. asm5 finds 41,124 SNPs, asm10 43,912 and asm20 47,240. MUMmer finds 46,745 and we find 46,617. Most SNPs that asm5 misses are in regions with many differences: asm5 does not align these regions', 'paftools ignores alignments shorter than 50,000 bases unless you change <code>-L</code>']));
@@ -431,7 +431,7 @@ function renderReport(root, results, detail, options = {}) {
   function levelProteins() {
     const p = P(), d = D(), bins = Array.from({ length: 36 }, (_, i) => ({ from: 30 + 2 * i, value: 0 }));
     for (const q of d.proteins) bins[q.identity === 100 ? 35 : Math.floor((q.identity - 30) / 2)].value++;
-    const items = bins.map((b, i) => ({ value: b.value, label: i % 5 === 0 ? b.from + '%' : '', fill: i === 35 ? COLOR.same : COLOR.diff, tip: `${num(b.value)} pairs: ${i === 35 ? 'exactly 100%' : `${b.from}% to ${b.from + 2}%`}` }));
+    const items = bins.map((b, i) => ({ value: b.value, label: i % 5 === 0 ? b.from + '%' : '', fill: i === 35 ? COLOR.same : COLOR.diff, tip: `${many(b.value, 'pair')}: ${i === 35 ? 'exactly 100%' : `${b.from}% to ${b.from + 2}%`}` }));
     const effects = p.mode === 'proteins' ? '' : figure(`Effect of ${num(p.snps + p.ins + p.del)} SNPs and indels on the predicted proteins of ${p.first}`, rowChart({ items: EFFECT.map(label => label.replace('outside ORFs', 'outside predicted proteins')).map((label, i) => ({ label: label[0].toUpperCase() + label.slice(1), value: p.byEffect[i], fill: i === 0 || i === 1 ? COLOR.same : label === 'unknown' ? '#8F9BAE' : COLOR.diff })), label: 'Effects on proteins', total: p.snps + p.ins + p.del }), 'effects');
     return section('proteins', 'What happens to the proteins?', 'You see: predicted proteins. You do not see: their function.',
       figure(`Identity of ${num(p.proteinPairs)} protein pairs (grey bar: exactly the same)`, barChart({ items, xTitle: 'Identity of the protein pair', yTitle: 'Pairs', label: 'Identity of protein pairs' }), 'proteins')
@@ -464,9 +464,11 @@ function renderReport(root, results, detail, options = {}) {
 
   // ----- three genomes -----
   // One sentence for the top of the report. "Odd one out": one genome alone has more than half of the positions.
+  const noTrio = () => (pairNames.some(k => results.pairs[k].copies) ? 'One file contains the same sequence more than once. So 3GZ cannot say which genome is the odd one out.'
+    : `${pairNames.filter(k => results.pairs[k].mode === 'proteins').map(k => `${k[0]} and ${k[1]}`).join(', ')}: too different to align base by base. So 3GZ cannot count which genome is the odd one out. Compare the pairs in the table above.`);
   function oddOne() {
     const t = results.three;
-    if (!t) return 'At least one pair is too different to align. So 3GZ cannot say which genome is the odd one out.';
+    if (!t) return noTrio();
     const all = t.oddA + t.oddB + t.oddC + t.allDiffer, [l, v] = [['A', t.oddA], ['B', t.oddB], ['C', t.oddC]].sort((x, y) => y[1] - x[1])[0];
     if (!all) return `The three genomes have the same base at all ${num(t.core)} positions that align in all of them.`;
     if (v <= all / 2) return `No genome is the odd one out. The ${num(all)} positions where the genomes do not agree are spread over all three.`;
@@ -475,7 +477,7 @@ function renderReport(root, results, detail, options = {}) {
   function levelThree() {
     if (!three) return '';
     const t = results.three;
-    if (!t) return section('three', 'Which genome is the odd one out?', 'Needs three genomes that align.', locked('At least one pair is too different to align.'));
+    if (!t) return section('three', 'Which genome is the odd one out?', 'You see: bases that are aligned in all three genomes.', `<div class="locked"><b>This part needs three genomes that align.</b> ${noTrio()}</div>`);
     const all = t.oddA + t.oddB + t.oddC + t.allDiffer, items = [['A', t.oddA], ['B', t.oddB], ['C', t.oddC]].map(([l, v]) => ({ label: `Only genome ${l} differs`, value: v, fill: fillOf(l) })).concat({ label: 'All three differ', value: t.allDiffer, fill: COLOR.diff });
     const b = t.branch, scale = b ? 300 / Math.max(1e-9, b.A, b.B, b.C) : 0;
     const star = b ? svg(1000, 250, 'Branch lengths', [['A', -0.94, -0.34], ['B', -0.94, 0.34], ['C', 1, 0]].map(([l, dx, dy]) => { const v = Math.max(0, b[l]) * scale, x = 480 + dx * v, y = 125 + dy * v; return line(480, 125, x, y, COLOR[l], 6, 'stroke-linecap="round"') + `<circle cx="${x}" cy="${y}" r="9" fill="${COLOR[l]}"/>` + text(x + (dx > 0 ? 18 : -18), y + (dy < 0 ? -8 : dy > 0 ? 24 : 6), `${l}: ${(100 * b[l]).toFixed(4)}%`, dx > 0 ? 'start' : 'end', 'big'); }).join('') ) : '';
@@ -517,7 +519,7 @@ function renderReport(root, results, detail, options = {}) {
       `<h3>Known limits of 3GZ</h3><ul>${KNOWN_LIMITS.map(t => `<li>${t}</li>`).join('')}</ul><h3>Published limits used in this report</h3><ul>${Object.values(LIMITS).map(limit).join('')}</ul>
       <h3>Warnings about your files</h3><p>${results.warnings.length ? 'See the box at the top of this report.' : 'None.'}</p>
       <h3>Hand in a PDF</h3><p>Choose the pair of genomes. Open the explanations that you want to keep. Then print this page and choose "Save as PDF". The PDF shows one pair.</p>
-      <h3>Repeat this result</h3><p>Program: ${FULL_NAME}, version ${esc(results.version)}. It compares two or three assemblies, and no more. Result checksum: <code class="wrap">${results.digest}</code></p><p>The same files and the same version give the same checksum. File names do not change it.</p>
+      <h3>Repeat this result</h3><p>${FULL_NAME}, version ${esc(results.version)}. It compares two or three assemblies, and no more. Result checksum: <code class="wrap">${results.digest}</code></p><p>The same files and the same version give the same checksum. File names do not change it.</p>
       <ul>${G.map(g => `<li>Genome ${g.label}: ${esc(cutText(g.file, 120))}, sequence SHA-256 <code class="wrap">${g.sha256}</code></li>`).join('')}</ul>`);
   }
 
@@ -534,7 +536,7 @@ function renderReport(root, results, detail, options = {}) {
     return v ? v.a : start;
   }
   function overview() {
-    return `<div class="scroll"><table class="overview"><thead><tr>${['Pair', 'Answer', 'ANI', 'Aligned part', 'SNPs', 'Indels'].map(h => `<th scope="col">${h}</th>`).join('')}</tr></thead><tbody>${pairNames.map(k => {
+    return `<div class="scroll"><table class="overview"><thead><tr>${['Pair', 'Answer', 'ANI', 'Aligned part', 'SNPs', 'Indels (all sizes)'].map(h => `<th scope="col">${h}</th>`).join('')}</tr></thead><tbody>${pairNames.map(k => {
       const p = results.pairs[k], none = p.ani === null;
       return `<tr data-pair="${k}"${k === state.pair ? ' class="now"' : ''}><th scope="row"><button data-pair="${k}" aria-pressed="${k === state.pair}">${badge(p.first)}${badge(p.second)}</button></th><td>${esc(verdict(k)[0])}</td><td>${none ? 'not given' : identityText(p.ani)}</td><td>${pct(p.afA, 1)} of ${p.first}, ${pct(p.afB, 1)} of ${p.second}</td><td>${none ? 'not given' : num(p.snps)}</td><td>${none ? 'not given' : num(p.ins + p.del)}</td></tr>`;
     }).join('')}</tbody></table></div><p class="odd">${oddOne()}</p>`;
@@ -549,8 +551,8 @@ function renderReport(root, results, detail, options = {}) {
         ${three ? overview() : ''}<h1>${three ? `<span class="which">Genomes ${p.first} and ${p.second}</span> ` : ''}${esc(headline)}</h1><p class="lead">${esc(sentence)}</p>${results.warnings.length ? `<div class="note"><h2>Check your files first</h2><ul>${results.warnings.map(w => `<li>${esc(cutText(w.text, 400))}</li>`).join('')}</ul></div>` : ''}${figure('Every base, counted once', ledger(), 'ledger')}
         <details class="method"><summary>How we choose this answer</summary><div><p>The headline follows fixed rules. 3GZ uses the first rule that fits.</p><ul>
           <li><b>Identical:</b> every base is the same. A different start point, strand or contig order is allowed, and we say so.</li>
-          <li><b>Too different to compare base by base:</b> ANI is below ${LIMITS.minAni.value}%, or less than ${100 * LIMITS.minAf.value}% aligns in both genomes.</li>
           <li><b>Shared sequence, but in several copies:</b> the genomes do not align, but one contains ${100 * S.sharedCopies}% or more of the 21-mers of the other (our choice).</li>
+          <li><b>Too different to compare base by base:</b> ANI is below ${LIMITS.minAni.value}%, or less than ${100 * LIMITS.minAf.value}% aligns in both genomes.</li>
           <li><b>One genome is inside the other:</b> 90% or more of one genome aligns, but less than 50% of the other (our choice).</li>
           <li><b>Similar, but only in part:</b> less than 60% aligns in both genomes (our choice).</li>
           <li><b>Distantly related:</b> ANI from ${LIMITS.minAni.value}% to ${LIMITS.lettersAni.value}%. <b>Related, but probably two species:</b> ${LIMITS.lettersAni.value}% to ${LIMITS.speciesAni.value}%. <b>Similar, at the species limit:</b> ${LIMITS.speciesAni.value}% to 96%.</li>
@@ -599,11 +601,11 @@ function renderReport(root, results, detail, options = {}) {
     const t = event.target, button = t.closest('button');
     if (button?.classList.contains('ask')) { const panel = root.querySelector('#' + button.getAttribute('aria-controls')), open = panel.hidden; panel.hidden = !open; button.setAttribute('aria-expanded', open); button.textContent = open ? 'Close the explanation' : 'Explain this'; return; }
     const pairOf = t.closest('[data-pair]');
-    if (pairOf) { state.pair = pairOf.dataset.pair; state.focus = defaultFocus(); const y = window.scrollY; draw(); window.scrollTo(0, y); root.querySelector(`[data-pair="${state.pair}"]`).focus({ preventScroll: true }); return; }
+    if (pairOf) { state.pair = pairOf.dataset.pair; state.focus = defaultFocus(); const y = window.scrollY; draw(); window.scrollTo(0, y); (pairOf.closest('.overview') ? root.querySelector(`.overview button[data-pair="${state.pair}"]`) : root.querySelector(`.pairs [data-pair="${state.pair}"]`)).focus({ preventScroll: true }); return; }
     if (button?.hasAttribute('data-all')) { const open = button.dataset.open !== '1'; button.dataset.open = open ? '1' : ''; button.textContent = open ? 'Close all explanations' : 'Open all explanations'; root.querySelectorAll('.ask').forEach(b => { if ((b.getAttribute('aria-expanded') === 'true') !== open) b.click(); }); return; }
     if (button?.hasAttribute('data-goto')) { goTo(); return; }
     if (button?.hasAttribute('data-new')) { location.reload(); return; }
-    if (button?.hasAttribute('data-savereport')) { const note = root.querySelector('.saved'); savedNote = options.onSave(); note.textContent = savedNote; note.hidden = false; setTimeout(() => { savedNote = ''; root.querySelector('.saved').hidden = true; }, 20000); return; }
+    if (button?.hasAttribute('data-savereport')) { const note = root.querySelector('.saved'); try { savedNote = options.onSave(); } catch (error) { savedNote = `The report could not be saved: ${error.message}. Close other tabs and try again.`; } note.textContent = savedNote; note.hidden = false; setTimeout(() => { savedNote = ''; root.querySelector('.saved').hidden = true; }, 20000); return; }
     if (button?.dataset.download) {
       const make = { variants: variantsTsv, blocks: blocksTsv, segments: segmentsTsv }[button.dataset.download], p = P();
       saveFile(`${PROGRAM}_${state.pair}_${button.dataset.download}.tsv`, make(state.pair, D(), seqOf(p.first), seqOf(p.second)), 'text/tab-separated-values'); return;

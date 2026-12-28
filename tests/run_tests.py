@@ -1021,7 +1021,8 @@ def main():
         return 1
     print(f"\n{count['PASS']} passed, {count['FAIL']} FAILED, {count['SKIP']} skipped (a skipped test proves nothing), "
           f"{engine.count} engine runs, {time.time() - start:.0f} s")
-    return 1 if count["FAIL"] else 0
+    # With --full nothing may be skipped: a missing file must not look like a success.
+    return 1 if count["FAIL"] or (arg.full and count["SKIP"]) else 0
 
 
 if __name__ == "__main__":
