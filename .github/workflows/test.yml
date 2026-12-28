@@ -19,7 +19,8 @@ jobs:
           # Linux: built on an old system (Ubuntu 22.04), so that the program also starts on newer ones.
           - { system: linux, machine: ubuntu-24.04, container: 'ubuntu:22.04@sha256:f8094bc50f643efc04935a4bc01e4050c7e117cfaefc6653c8215aa876f7762f', program: build/3GZ, options: -G Ninja -DCMAKE_C_COMPILER=gcc-12 -DCMAKE_CXX_COMPILER=g++-12 }
           - { system: windows, machine: windows-2025, container: '', program: build/Release/3GZ.exe, options: -A x64 }
-          - { system: mac, machine: macos-26, container: '', program: build/3GZ.app, options: -G Ninja }
+          # Mac: an Intel machine also builds the part for Apple Silicon. GitHub often has no free Apple Silicon machine.
+          - { system: mac, machine: macos-26-intel, container: '', program: build/3GZ.app, options: -G Ninja }
     defaults:
       run: { shell: bash }
     steps:
@@ -63,6 +64,7 @@ jobs:
   engine:
     name: Test, ${{ matrix.system }}
     needs: build
+    if: ${{ !cancelled() }}                              # a failed build for one system does not stop the tests of the others
     runs-on: ${{ matrix.machine }}
     timeout-minutes: 60
     strategy: &systems
@@ -119,6 +121,7 @@ jobs:
   report:
     name: Report in browsers, ${{ matrix.system }}
     needs: build
+    if: ${{ !cancelled() }}
     runs-on: ${{ matrix.machine }}
     timeout-minutes: 45
     strategy: *systems
