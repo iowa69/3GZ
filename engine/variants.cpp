@@ -110,7 +110,7 @@ void flagZones(std::vector<Variant>& variants, const Genome& genomeA, const Geno
 
 std::string zoneText(int zone) {
   std::string out;
-  for (const auto& [flag, name] : {std::pair(REPEAT, "repeat"), std::pair(CONTIG_END, "contig_end"), std::pair(HOMOPOLYMER, "homopolymer"), std::pair(CLUSTER, "cluster")})
+  for (const auto& [flag, name] : {std::pair(REPEAT, "repeat"), std::pair(CONTIG_END, "contig_end"), std::pair(HOMOPOLYMER, "homopolymer"), std::pair(CLUSTER, "cluster"), std::pair(GAP, "assembly_gap")})
     if (zone & flag) out += (out.empty() ? "" : ",") + std::string(name);
   return out.empty() ? "clear" : out;
 }
@@ -160,10 +160,13 @@ std::vector<Segment> findSegments(const Genome& genome, const Seq& aligned, cons
   return out;
 }
 
-// Two segments face each other if they lie between the same two blocks, or between the same end of a block and a contig
-// end in both genomes. If their sizes are similar, both genomes have DNA here, but it is too different to align: a
-// "divergent" segment. An extra copy of other DNA is not "too different", so it keeps its name.
-void pairSegments(std::vector<Segment>& ofA, std::vector<Segment>& ofB, const std::vector<Block>& blocks, const Genome& genomeA, const Genome& genomeB) {
+namespace {
+
+// Visits the two ends of each block. There the alignment stops in both genomes: before base a of A, and before base b of B (on the forward strand).
+// s and t = the segments of A and of B that begin or end at this border, or nullptr. They face each other if they lie between the same two blocks,
+// or between the same end of a block and a contig end in both genomes.
+template <class F>
+void eachBorder(std::vector<Segment>& ofA, std::vector<Segment>& ofB, const std::vector<Block>& blocks, const Genome& genomeA, const Genome& genomeB, F&& visit) {
   const auto startsAt = [](std::vector<Segment>& list, int p) -> Segment* {        // both lists are sorted by position
     const auto s = std::lower_bound(list.begin(), list.end(), p, [](const Segment& x, int value) { return x.start < value; });
     return s != list.end() && s->start == p ? &*s : nullptr;
@@ -174,26 +177,143 @@ void pairSegments(std::vector<Segment>& ofA, std::vector<Segment>& ofB, const st
   };
   const auto isFirst = [](const Genome& genome, const Segment& s) { return s.start == genome.contigs[std::size_t(s.contig)].start; };
   const auto isLast = [](const Genome& genome, const Segment& s) { const Contig& c = genome.contigs[std::size_t(s.contig)]; return s.start + s.length == c.start + c.length; };
-  const auto pair = [](Segment& s, Segment& t) {
-    if (s.kind == "extra_copy" || t.kind == "extra_copy") return;
-    s.partner = t.length; t.partner = s.length;
-    if (std::min(s.length, t.length) >= S::pairedSize * std::max(s.length, t.length)) s.kind = t.kind = "divergent";
-  };
   const int sizeB = int(genomeB.seq.size());             // position p on oriented B is sizeB - p on the forward strand, for borders between bases
   for (std::size_t i = 0; i < blocks.size(); i++) {
     const Block& x = blocks[i];
-    const int endA = x.a + x.lengthA, endB = x.b + x.lengthB;
+    const int endA = x.a + x.lengthA, endB = x.b + x.lengthB, after = x.strand ? sizeB - endB : endB, before = x.strand ? sizeB - x.b : x.b;
     Segment* s = startsAt(ofA, endA);                    // the right side of the block
-    Segment* t = x.strand ? endsAt(ofB, sizeB - endB) : startsAt(ofB, endB);
-    if (s && t) {
-      const Block* next = i + 1 < blocks.size() && blocks[i + 1].strand == x.strand ? &blocks[i + 1] : nullptr;
-      const bool between = next && endA + s->length == next->a && endB + t->length == next->b;
-      if (between || (isLast(genomeA, *s) && (x.strand ? isFirst(genomeB, *t) : isLast(genomeB, *t)))) pair(*s, *t);
-    }
+    Segment* t = x.strand ? endsAt(ofB, after) : startsAt(ofB, after);
+    const Block* next = i + 1 < blocks.size() && blocks[i + 1].strand == x.strand ? &blocks[i + 1] : nullptr;
+    const bool between = s && t && next && endA + s->length == next->a && endB + t->length == next->b;
+    visit(s, t, endA, after, between || (s && t && isLast(genomeA, *s) && (x.strand ? isFirst(genomeB, *t) : isLast(genomeB, *t))));
     s = endsAt(ofA, x.a);                                // the left side
-    t = x.strand ? startsAt(ofB, sizeB - x.b) : endsAt(ofB, x.b);
-    if (s && t && isFirst(genomeA, *s) && (x.strand ? isLast(genomeB, *t) : isFirst(genomeB, *t))) pair(*s, *t);
+    t = x.strand ? startsAt(ofB, before) : endsAt(ofB, before);
+    visit(s, t, x.a, before, s && t && isFirst(genomeA, *s) && (x.strand ? isLast(genomeB, *t) : isFirst(genomeB, *t)));
   }
+}
+
+bool similarSize(const Segment& s, const Segment& t) { return std::min(s.length, t.length) >= S::pairedSize * std::max(s.length, t.length); }
+
+constexpr const char* ASSEMBLY_GAP = "assembly_gap";
+
+// The first run that ends behind this position. Runs are sorted, and they do not touch each other.
+std::vector<Range>::const_iterator runFrom(const std::vector<Range>& runs, int from) {
+  return std::partition_point(runs.begin(), runs.end(), [&](const Range& r) { return r.to <= from; });
+}
+bool touches(const std::vector<Range>& runs, int from, int to) { const auto r = runFrom(runs, from); return r != runs.end() && r->from < to; }
+bool mostlyUnknown(const std::vector<Range>& runs, int from, int length) {
+  i64 inside = 0;
+  for (auto r = runFrom(runs, from); r != runs.end() && r->from < from + length; ++r) inside += std::min(r->to, from + length) - std::max(r->from, from);
+  return 2 * inside >= length;
+}
+
+}  // namespace
+
+// Two segments that face each other and have similar sizes: both genomes have DNA here, but it is too different to align: a
+// "divergent" segment. An extra copy of other DNA is not "too different", so it keeps its name. An assembly gap also keeps its name.
+void pairSegments(std::vector<Segment>& ofA, std::vector<Segment>& ofB, const std::vector<Block>& blocks, const Genome& genomeA, const Genome& genomeB) {
+  eachBorder(ofA, ofB, blocks, genomeA, genomeB, [](Segment* s, Segment* t, int, int, bool facing) {
+    if (!facing || s->kind == "extra_copy" || t->kind == "extra_copy") return;
+    s->partner = t->length; t->partner = s->length;
+    if (s->kind != ASSEMBLY_GAP && t->kind != ASSEMBLY_GAP && similarSize(*s, *t)) s->kind = t->kind = "divergent";
+  });
+}
+
+// ---------------------------------------------------------------- assembly gaps
+
+std::vector<Range> unknownRuns(const Genome& genome) {
+  std::vector<Range> out;
+  if (genome.unknown < S::unknownRun) return out;
+  const auto end = genome.seq.end();
+  const auto isUnknown = [](u8 x) { return x == UNKNOWN; };
+  for (auto from = std::find_if(genome.seq.begin(), end, isUnknown); from != end;) {
+    const auto to = std::find_if_not(from, end, isUnknown);
+    if (to - from >= S::unknownRun) out.push_back({int(from - genome.seq.begin()), int(to - genome.seq.begin())});
+    from = std::find_if(to, end, isUnknown);
+  }
+  return out;
+}
+
+std::array<std::vector<Range>, 2> markGaps(std::vector<Variant>& variants, std::vector<Segment>& ofA, std::vector<Segment>& ofB, const std::vector<Block>& blocks, const Genome& genomeA, const Genome& genomeB) {
+  const std::vector<Range> runsA = unknownRuns(genomeA), runsB = unknownRuns(genomeB);
+  std::array<std::vector<Range>, 2> places{runsA, runsB};
+  if (runsA.empty() && runsB.empty()) return places;
+  const int lastB = int(genomeB.seq.size()) - 1;
+
+  for (Variant& v : variants) {
+    if (v.type == SNP) continue;
+    const int shift = v.last - v.a;                      // the indel can stand at each of these places
+    bool gap;
+    Range inA{v.a, v.a + v.length}, inB{v.b, v.b + v.length};
+    if (v.type == INS) {
+      gap = mostlyUnknown(runsB, v.b, v.length) || touches(runsA, v.a, v.last + 2);
+      inA.to = v.a + 2;
+    } else {                                             // v.b = the base of B before the missing bases
+      const int first = blocks[std::size_t(v.block)].strand ? v.b - shift - 1 : v.b;
+      gap = mostlyUnknown(runsA, v.a, v.length) || touches(runsB, first, first + shift + 2);
+      inB = {first, first + shift + 2};
+    }
+    if (!gap) continue;
+    v.zone = GAP;
+    places[0].push_back(inA); places[1].push_back(inB);
+  }
+
+  const auto unknown = [](const std::vector<Range>& runs, const Segment& s) { return mostlyUnknown(runs, s.start, s.length); };
+  for (Segment& s : ofA) if (unknown(runsA, s)) s.kind = ASSEMBLY_GAP;
+  for (Segment& t : ofB) if (unknown(runsB, t)) t.kind = ASSEMBLY_GAP;
+  // Facing segments of similar size: both are a gap, or both are not. A few N inside of long different DNA are not the reason why it does not align.
+  std::vector<char> settledA(ofA.size()), settledB(ofB.size());
+  const auto all = [&](auto&& visit) { eachBorder(ofA, ofB, blocks, genomeA, genomeB, visit); };
+  all([&](Segment* s, Segment* t, int, int, bool facing) {
+    if (!facing) return;
+    const bool gap = unknown(runsA, *s) || unknown(runsB, *t);
+    if (gap) s->kind = t->kind = ASSEMBLY_GAP;
+    else if (!similarSize(*s, *t) || s->kind == "extra_copy" || t->kind == "extra_copy") return;
+    settledA[std::size_t(s - ofA.data())] = settledB[std::size_t(t - ofB.data())] = 1;
+  });
+  // For the others we look at each end: does the other genome have unknown letters there, or a shorter piece with a gap that can hold the rest?
+  const auto unknownThere = [&](const std::vector<Range>& runs, const Segment* there, int border, int length) {
+    return touches(runs, border - 1, border + 1)
+      || (there && touches(runs, there->start, there->start + there->length) && (unknown(runs, *there) || there->length < S::pairedSize * length));
+  };
+  all([&](Segment* s, Segment* t, int a, int b, bool) {
+    const bool gapB = t && !settledB[std::size_t(t - ofB.data())] && unknownThere(runsA, s, a, t->length), gapA = s && !settledA[std::size_t(s - ofA.data())] && unknownThere(runsB, t, b, s->length);
+    if (gapA) s->kind = ASSEMBLY_GAP;
+    if (gapB) t->kind = ASSEMBLY_GAP;
+  });
+
+  // The places where one of the genomes is unknown: its own runs, the partners of the runs of the other genome, and the pieces above.
+  for (const Segment& s : ofA) if (s.kind == ASSEMBLY_GAP) places[0].push_back({s.start, s.start + s.length});
+  for (const Segment& t : ofB) if (t.kind == ASSEMBLY_GAP) places[1].push_back({t.start, t.start + t.length});
+  all([&](Segment* s, Segment* t, int a, int b, bool) {
+    if (t && t->kind == ASSEMBLY_GAP) places[0].push_back({a - 1, a + 1});
+    if (s && s->kind == ASSEMBLY_GAP) places[1].push_back({b - 1, b + 1});
+  });
+  for (const Block& block : blocks) {
+    int a = block.a, b = block.b;
+    for (const Op& op : block.ops) {
+      if (op.type == 'M') {
+        const int low = block.strand ? lastB - b - op.length + 1 : b;                                 // the same bases on forward B: [low, low + length)
+        const auto partner = [&](int p, int size, int from, int to) { return block.strand ? to + from + op.length - p - size : to + p - from; };   // the lowest partner of the bases [p, p + size)
+        const auto add = [&](const std::vector<Range>& runs, int from, std::vector<Range>& out, int to) {
+          for (auto r = runFrom(runs, from); r != runs.end() && r->from < from + op.length; ++r) {
+            const int first = std::max(r->from, from), size = std::min(r->to, from + op.length) - first, there = partner(first, size, from, to);
+            out.push_back({there, there + size});
+          }
+        };
+        add(runsA, a, places[1], low); add(runsB, low, places[0], a);
+      }
+      if (op.type != 'I') a += op.length;
+      if (op.type != 'D') b += op.length;
+    }
+  }
+  for (std::vector<Range>& list : places) {              // sorted, and joined if they touch
+    std::sort(list.begin(), list.end(), [](const Range& x, const Range& y) { return x.from != y.from ? x.from < y.from : x.to < y.to; });
+    std::size_t n = 0;
+    for (const Range& r : list) if (n && r.from <= list[n - 1].to) list[n - 1].to = std::max(list[n - 1].to, r.to); else list[n++] = r;
+    list.resize(n);
+  }
+  return places;
 }
 
 namespace {

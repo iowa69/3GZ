@@ -58,6 +58,19 @@ class Pool {
 // Cuts [0, n) into parts of about equal size and calls work(from, to) for each part.
 void eachPart(Pool& pool, std::size_t n, std::size_t smallest, const std::function<void(std::size_t, std::size_t)>& work);
 
+// As Pool::each, but each thread has one Memory, which it uses again for all its items. An error ends the work of all threads.
+template <class Memory, class Work>
+void eachWithMemory(Pool& pool, std::size_t n, const Work& work) {
+  std::atomic<std::size_t> next{0};
+  pool.each(std::size_t(pool.size()), [&](std::size_t) {
+    std::size_t i = next.fetch_add(1, std::memory_order_relaxed);
+    if (i >= n) return;
+    try {
+      for (Memory memory; i < n; i = next.fetch_add(1, std::memory_order_relaxed)) work(i, memory);
+    } catch (...) { next = n; throw; }
+  });
+}
+
 // What one comparison needs from outside: threads, a place to report progress, and the Stop button.
 struct Run {
   explicit Run(Pool& p) : pool(p) {}

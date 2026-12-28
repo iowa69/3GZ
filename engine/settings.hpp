@@ -39,6 +39,7 @@ inline constexpr int homopolymer = 6;
 inline constexpr int largeEvent = 50;
 inline constexpr double copyShare = 0.8;
 inline constexpr double pairedSize = 0.5;
+inline constexpr int unknownRun = 10;
 inline constexpr int geneticCode = 11;
 inline constexpr double lowCoding = 0.7;
 inline constexpr int minOrf = 100;
@@ -83,6 +84,7 @@ inline constexpr Setting SETTINGS[] = {
   {"largeEvent", S::largeEvent, "ours", "Indels and segments of at least this size (bp) are listed as structural events.", ""},
   {"copyShare", S::copyShare, "ours", "A segment is \"also found elsewhere\" if at least this part of its 21-mers is in the other genome.", ""},
   {"pairedSize", S::pairedSize, "ours", "Two facing segments are one \"divergent\" event if the shorter one has at least this part of the longer one.", ""},
+  {"unknownRun", S::unknownRun, "tool", "A run of at least this many unknown letters (N) is a gap in the assembly. QUAST cuts scaffolds at the same number. An indel or a segment at such a gap is an \"assembly gap\", not a difference: nobody knows which bases stand there.", "gurevich2013"},
   {"geneticCode", S::geneticCode, "published", "Genetic code 11 (bacteria and archaea). Mycoplasma and Spiroplasma use code 4: there TGA codes for tryptophan. Then the predicted genes, the AAI and the effects of the SNPs are wrong.", "yamao1985"},
   {"lowCoding", S::lowCoding, "ours", "If the predicted genes cover less than this part of a genome, 3GZ tests genetic code 4. If the genes then cover at least this part, it shows a warning.", ""},
   {"minOrf", S::minOrf, "ours", "Shortest open reading frame (amino acids) that we use as a predicted protein.", ""},
@@ -134,6 +136,7 @@ inline constexpr Source SOURCES[] = {
   {"ondov2016", "Ondov et al. 2016, Genome Biology", "10.1186/s13059-016-0997-x"},
   {"marcais2018", "Marcais et al. 2018, PLoS Comput Biol (MUMmer4)", "10.1371/journal.pcbi.1005944"},
   {"camacho2009", "Camacho et al. 2009, BMC Bioinformatics (BLAST+)", "10.1186/1471-2105-10-421"},
+  {"gurevich2013", "Gurevich et al. 2013, Bioinformatics (QUAST)", "10.1093/bioinformatics/btt086"},
   {"karlin1990", "Karlin & Altschul 1990, PNAS", "10.1073/pnas.87.6.2264"},
   {"gotoh1982", "Gotoh 1982, J Mol Biol", "10.1016/0022-2836(82)90398-9"},
   {"tan2015", "Tan et al. 2015, Bioinformatics (indel normalisation)", "10.1093/bioinformatics/btv112"},

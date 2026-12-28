@@ -3,6 +3,7 @@
 // The page holds three blocks of JSON. "data-results" are all numbers without the long lists, "data-detail" are the long
 // lists in a short form (report/pack.js reads it), and "data-settings" are the settings, limits and sources.
 // The page opens from a file, without internet. Its Content-Security-Policy tells the browser to load and send nothing.
+#include <array>
 #include <cmath>
 #include <optional>
 #include <string>
@@ -115,6 +116,7 @@ void addBlocks(Json& json, const std::vector<Block>& list) {
   column(json, "matches", list, [](const Block& x) { return x.matches; });
   column(json, "mismatches", list, [](const Block& x) { return x.mismatches; });
   column(json, "inverted", list, [](const Block& x) { return int(x.inverted); });
+  column(json, "otherContig", list, [](const Block& x) { return int(x.otherContig); });
   column(json, "moved", list, [](const Block& x) { return int(x.moved); });
   json.close();
 }
@@ -183,7 +185,13 @@ std::string detailJson(const Comparison& c) {
     for (const ProteinPair& p : d.proteins) json.open('[').value(p.a).value(p.b).value(rounded(p.identity, 100)).value(rounded(p.coverage, 10)).close();
     json.close().close();
   }
-  json.close().close();
+  json.close();
+  if (c.three) {                                         // positions in genome A where only A, only B or only C has another base, and where all three differ
+    json.key("three").open('{');
+    for (std::size_t i = 0; i < 4; i++) column(json, std::array{"A", "B", "C", "all"}[i], c.three->sites[i], [](int p) { return p; });
+    json.close();
+  }
+  json.close();
   return json.take();
 }
 

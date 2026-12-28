@@ -35,7 +35,7 @@ BSUB, BSUB2, NATTO = ("Bsubtilis_168.fna.gz", "Bsubtilis_168_second_assembly.fna
 MED4, MED4_TURNED, MIT9313 = ("GCF_000011465.1.fna.gz", "GCF_047497115.1.fna.gz", "GCF_000011485.1.fna.gz")
 EXTRA_DIRS = [os.path.join(HERE, "genomes")]
 
-ZONES = {"clear", "repeat", "contig_end", "homopolymer", "cluster"}
+ZONES = {"clear", "repeat", "contig_end", "homopolymer", "cluster", "assembly_gap"}
 READ_WORDS = {"supported", "contradicted", "mixed", "unclear", "not tested"}
 EFFECTS = {"outside ORFs", "synonymous", "missense", "stop gained", "stop lost", "start codon", "frameshift",
            "in-frame indel", "gene cut or lost", "unknown"}

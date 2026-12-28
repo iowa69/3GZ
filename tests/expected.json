@@ -1,41 +1,41 @@
 {
   "reads": {
-    "digest": "8e3e96d87c3ab76f8825d90d1c67a4fc8fee80a2f405a988e053e152abd9c89a",
+    "digest": "bd271f052dd5375b8edce292403c85330a638b0e85fe849255d10db2f4334b72",
     "files": {
-      "r.AB.vcf": "b8c9bff492feef3a2451a93c189b3f97e1ebd039cda68cdc16ac5de14084ab48",
+      "r.AB.vcf": "00e20189d14307b70a81fc984b88bcc800a9358a94f0115fc327a0af4548c94f",
       "r.blocks.tsv": "a1953868ee5e3d0f3de2f72f4bbf288233c771480acf0dce75afec3badfeec8f",
-      "r.json": "8619a88efd5a5c163daeeec029b3df5ba38ae3520056e119552b03b002700fa0",
+      "r.json": "e5bfb07de5437eeda393cb241e1291baa416232a3ec28ac8d7c2a48f0b4e0149",
       "r.proteins.tsv": "ff752e905a7df97e62b122b2044d92a90edab4bfb60f7d3e33efc8beea26bb6a",
       "r.segments.tsv": "58388a0d3db47f15d8964349279aa514192b2c9ed20ffcc38a6eaacace89452b",
-      "r.summary.tsv": "5d16877a7c2e0e8c7d24acd6cde0ee39a5156a7401b0a3ae8af2ccf1a92af71c",
+      "r.summary.tsv": "c370f2c2862ed1260e0bf3480a78a09ce6b57263292a17173765b022345b1aff",
       "r.variants.tsv": "4f4a900dedbdaa2503bd73c4428c1d209452a000d54f28d74621b3bd8264fe07"
     }
   },
   "example": {
-    "digest": "98a3ed94edf1bce850725cee6e1e6ddd71c4c43897da5a722d0b3c7ca454f8a4",
+    "digest": "1ff9a2395f067d0df13280574bfda68f6d9fafee0a73f2baaa7ecfb974b882e5",
     "files": {
-      "r.AB.vcf": "d09c2f5f9eb1b758487887dfcb217873583cb41f54a314b8b1fb12e7920c7553",
-      "r.AC.vcf": "606d69bc1af26d314f51bfece8560dff6946499efe18408a6d74d135d676c95f",
-      "r.BC.vcf": "bdf2d9529a0744aa4fba550ebff4322e1bd6f12366555b40165b53d7efe766bd",
+      "r.AB.vcf": "1b8e430cd2296761f8aece7aecc20b06dfe1125dafdf46e992e7354e822cb9f0",
+      "r.AC.vcf": "650e4eab3d68cf5172b63f06bf5b65ddbc1143654fa00223b2d040590669f1d6",
+      "r.BC.vcf": "b6488dc397b2ff7b2f32f1a10d078e1a8fbed5c0c349a524d781f1b43a5209d9",
       "r.blocks.tsv": "2664e0ec6082ce52edcbff00c84d302c03e6c2dfb869ab7007069e15b6956b85",
-      "r.json": "e02e4cb104a6a72fbb70aada4823ad87c7962d43035e02090b65a9eca45af5d5",
+      "r.json": "a0f46ed1b31295b9bd63cca9ff10ac5e39e7e4b46866a4f885ae099eca7dc53e",
       "r.proteins.tsv": "1f2df20a7ccac0dbd4936bda263e345fc85f7c9c3212d74471d14043a7193e78",
       "r.segments.tsv": "d6477c3ffd34864255cf0ca2ecfad016e322fee28c80bc73e80759f10866a11f",
-      "r.summary.tsv": "0ffa6916903a6f0679687fd169b558f2970d7ce58862ce4e23aceea6b814ea64",
+      "r.summary.tsv": "3a1f74016a9ec0c6f490ffb6dd481b77cd880a67aca0fd33fe458486a4ed8bcb",
       "r.variants.tsv": "938d9bc8b34c5287dcdc3a7d5e1631e101b7e68d78652b863d4ae1d5c9012261"
     }
   },
   "mixed": {
-    "digest": "776e7eb5a1c82a01e2c23f743ebc05750c45b8260922294a8e0a093da29215d4",
+    "digest": "b36154dc0f280f67d392868138dd713e7d29e21f9b5d16649a1f2049b5204412",
     "files": {
-      "r.AB.vcf": "4147586bf3c8177958cdc21d87c8e6a816386633bc1dd0c0269a08e6b65047bf",
-      "r.AC.vcf": "1e9b1254d0832abb9be11b6f5378ed4164c2df63fab80b9a0c46e14c2bb2618a",
-      "r.BC.vcf": "f1164afc3cbc3f4cd43ff188cc2b6925b142eb526747c83103eb3c09f667208b",
+      "r.AB.vcf": "d6dde48efe290f9e97f4e9ac8e3e43bd08ffb482a824608edba8f5aa6160e71e",
+      "r.AC.vcf": "cf0f2b7b40a9720910ad870fe88ddafaa413a6e62adfd23368f1fca7bd8aff9c",
+      "r.BC.vcf": "7bee24ce96eef67c0faf9abcdbe4f72513d919848c874a3f3613d8353a013184",
       "r.blocks.tsv": "6bd513f16947e7b7fc5ed9b3039422cda5151642b34f8e4a05cdecd8f32319eb",
-      "r.json": "518dc965d9e774baef3b690d8082fddfcbd5b4e2bb271ad3b4f6bcaa57ffb364",
+      "r.json": "6a78fe3bbabbe2c308abbefc6ece59f93fa2c91dac33bd8950b3c7674271f778",
       "r.proteins.tsv": "8c396ffb8eea7375fe4792da7fc7243367fd2b1818b4a0f47842d264a2c00034",
       "r.segments.tsv": "2eed9d5061410201551cc71dbd5560a454547eb9c929d5289f07906ea4a9a7a2",
-      "r.summary.tsv": "ff5343f62b9b3ea8983663e3d6a8f2a06fd1b5fb823b846cfd26b185600a2290",
+      "r.summary.tsv": "382c4ca7ff7ad58e37434e46dc047dedc618cdddccebf95cf1def369e1e25b74",
       "r.variants.tsv": "2e7872fb6189196646577bc107ccd21c58b453a77da6dfd07d309c151cdb0b82"
     }
   }

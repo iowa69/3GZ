@@ -9,6 +9,7 @@
 #include <limits>
 #ifdef __GLIBC__
 #include <malloc.h>
+#include <pthread.h>
 #endif
 
 namespace gz {
@@ -31,6 +32,12 @@ struct Pool::Job {
 Pool::Pool(int threads) {
 #ifdef __GLIBC__
   mallopt(M_ARENA_MAX, 8);                               // the C library of Linux keeps memory apart for each thread: too much if there are many
+  // On Linux the stack of a thread is as large as the setting "ulimit -s" of the computer, on some servers 16 MB or more. 3GZ must not depend on it.
+  // 2 MB is more than the usual size on Windows (1 MB) and on a Mac (0.5 MB).
+  if (pthread_attr_t usual; pthread_attr_init(&usual) == 0) {
+    if (pthread_attr_setstacksize(&usual, std::size_t(2) << 20) == 0) pthread_setattr_default_np(&usual);
+    pthread_attr_destroy(&usual);
+  }
 #endif
   if (threads <= 0) threads = std::clamp(int(std::thread::hardware_concurrency()), 1, DEFAULT_THREADS);
   threads = std::min(threads, MOST_THREADS);
@@ -243,13 +250,25 @@ void Sha256::block(const u8* p) {
   for (int i = 0; i < 16; i++, p += 4) w[i] = u32(p[0]) << 24 | u32(p[1]) << 16 | u32(p[2]) << 8 | p[3];
   for (int i = 16; i < 64; i++)
     w[i] = w[i - 16] + w[i - 7] + (turn(w[i - 15], 7) ^ turn(w[i - 15], 18) ^ w[i - 15] >> 3) + (turn(w[i - 2], 17) ^ turn(w[i - 2], 19) ^ w[i - 2] >> 10);
-  u32 a = h[0], b = h[1], c = h[2], d = h[3], e = h[4], f = h[5], g = h[6], i0 = h[7];
-  for (int i = 0; i < 64; i++) {
-    const u32 t1 = i0 + (turn(e, 6) ^ turn(e, 11) ^ turn(e, 25)) + ((e & f) ^ (~e & g)) + K[i] + w[i];
-    const u32 t2 = (turn(a, 2) ^ turn(a, 13) ^ turn(a, 22)) + ((a & b) ^ (a & c) ^ (b & c));
-    i0 = g; g = f; f = e; e = d + t1; d = c; c = b; b = a; a = t1 + t2;
+  u32 s[8];
+  std::copy(h, h + 8, s);
+  // In each round, the names a to h of the standard move one place on. We move the index instead of the eight numbers.
+  const auto round = [&](int i, u32 a, u32 b, u32 c, u32& d, u32 e, u32 f, u32 g, u32& last) {
+    const u32 t = last + (turn(e, 6) ^ turn(e, 11) ^ turn(e, 25)) + (g ^ (e & (f ^ g))) + K[i] + w[i];
+    d += t;
+    last = t + (turn(a, 2) ^ turn(a, 13) ^ turn(a, 22)) + ((a & b) | (c & (a | b)));
+  };
+  for (int i = 0; i < 64; i += 8) {
+    round(i, s[0], s[1], s[2], s[3], s[4], s[5], s[6], s[7]);
+    round(i + 1, s[7], s[0], s[1], s[2], s[3], s[4], s[5], s[6]);
+    round(i + 2, s[6], s[7], s[0], s[1], s[2], s[3], s[4], s[5]);
+    round(i + 3, s[5], s[6], s[7], s[0], s[1], s[2], s[3], s[4]);
+    round(i + 4, s[4], s[5], s[6], s[7], s[0], s[1], s[2], s[3]);
+    round(i + 5, s[3], s[4], s[5], s[6], s[7], s[0], s[1], s[2]);
+    round(i + 6, s[2], s[3], s[4], s[5], s[6], s[7], s[0], s[1]);
+    round(i + 7, s[1], s[2], s[3], s[4], s[5], s[6], s[7], s[0]);
   }
-  h[0] += a; h[1] += b; h[2] += c; h[3] += d; h[4] += e; h[5] += f; h[6] += g; h[7] += i0;
+  for (int i = 0; i < 8; i++) h[i] += s[i];
 }
 
 void Sha256::add(const void* data, std::size_t size) {

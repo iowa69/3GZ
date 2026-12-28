@@ -108,16 +108,15 @@ class KmerTable {
   KmerTable(const u8* seq, int size, const Run* run = nullptr);   // run = for the Stop button
   int find(u64 kmer) const;                              // slot, or -1 if the genome does not have this k-mer
   void findAll(const u64* kmers, int* found, int n) const;   // find() for a list of k-mers: much faster, because the table is larger than the cache
-  int slots() const { return int(key.size()); }
-  u64 kmerAt(int slot) const { return key[std::size_t(slot)]; }
-  int count(int slot) const { return copies[std::size_t(slot)]; }   // copies in the genome, 0 = empty slot, at most 65535
+  int slots() const { return int(entry.size()); }
+  u64 kmerAt(int slot) const { return entry[std::size_t(slot)] >> 16; }
+  int count(int slot) const { return int(entry[std::size_t(slot)] & 65535); }       // copies in the genome, 0 = empty slot, at most 65535
   int first(int slot) const { return int(where[std::size_t(slot)] >> 1); }          // start of the first copy
   int firstStrand(int slot) const { return int(where[std::size_t(slot)] & 1); }
   int distinct = 0, total = 0;
  private:
-  std::vector<u64> key;
+  std::vector<u64> entry;                                // k-mer (42 bits) and number of copies (16 bits), 0 = empty slot
   std::vector<u32> where;
-  std::vector<u16> copies;
   u64 mask = 0;
 };
 
@@ -128,7 +127,7 @@ struct KmerSimilarity {
   double jaccard = 0, containA = 0, containB = 0;
   std::optional<double> mash, mashIdentity, containIdentity;
 };
-KmerSimilarity kmerSimilarity(const KmerTable& a, const KmerTable& b, Pool& pool);
+KmerSimilarity kmerSimilarity(int shared, int distinctA, int distinctB);
 // How many distinct k-mers are in which genomes. Order for three genomes: A, B, C, AB, AC, BC, ABC. Zero counts are listed too.
 std::vector<std::pair<std::string, int>> kmerSharing(const std::vector<const KmerTable*>& tables, Pool& pool);
 std::vector<double> tetraZ(const Genome& genome);        // 256 z-scores (Teeling et al. 2004)
@@ -160,7 +159,7 @@ Alignment buildBlocks(const Genome& A, const KmerTable& tableA, const Genome& B,
 
 enum VariantType : u8 { SNP = 0, INS = 1, DEL = 2 };
 inline const char* const TYPE_NAME[3] = {"SNP", "INS", "DEL"};
-enum Zone : u8 { REPEAT = 1, CONTIG_END = 2, HOMOPOLYMER = 4, CLUSTER = 8 };
+enum Zone : u8 { REPEAT = 1, CONTIG_END = 2, HOMOPOLYMER = 4, CLUSTER = 8, GAP = 16 };   // GAP = an indel at an assembly gap, see markGaps(). It has no other flag
 std::string zoneText(int zone);                          // "clear", or for example "repeat,cluster"
 
 enum Effect : u8 { OUTSIDE, SYNONYMOUS, MISSENSE, STOP_GAINED, STOP_LOST, START_CODON, FRAMESHIFT, IN_FRAME, GENE_CUT, EFFECT_UNKNOWN, EFFECTS };
@@ -201,13 +200,20 @@ void flagZones(std::vector<Variant>& variants, const Genome& A, const Genome& B,
 
 struct Segment {                                         // a part of a contig that is not in a block
   int contig = 0, start = 0, length = 0;
-  std::string kind;                                      // whole_contig, contig_edge or inside; divergent = faces a partner of similar size; extra_copy = the other genome has at least S::copyShare of its k-mers
+  std::string kind;                                      // whole_contig, contig_edge or inside; divergent = faces a partner of similar size; extra_copy = the other genome has at least S::copyShare of its k-mers; assembly_gap: see markGaps()
   std::optional<double> elsewhere;                       // share of its k-mers that the other genome has
   double repeated = 0;                                   // share of its bases without a unique k-mer
   std::optional<int> partner;                            // length of the segment that lies opposite
 };
 std::vector<Segment> findSegments(const Genome& genome, const Seq& aligned, const Seq& unique, const KmerTable& other, Run& run);
 void pairSegments(std::vector<Segment>& ofA, std::vector<Segment>& ofB, const std::vector<Block>& blocks, const Genome& A, const Genome& B);
+
+struct Range { int from = 0, to = 0; };                  // to is not included
+// Assembly gaps: runs of S::unknownRun or more unknown letters. An indel or a segment is an "assembly gap" and not a difference if at least half of its
+// letters are in such a run, or if the other genome has such a run at the same place: then nobody knows if these bases are missing there.
+// Call this after flagZones() and findSegments(), and before pairSegments(). It returns the places in A and in B where one of the genomes is unknown, sorted.
+std::array<std::vector<Range>, 2> markGaps(std::vector<Variant>& variants, std::vector<Segment>& ofA, std::vector<Segment>& ofB, const std::vector<Block>& blocks, const Genome& A, const Genome& B);
+std::vector<Range> unknownRuns(const Genome& genome);
 
 // reverse_strand or start_point. start_point: base firstAlignedBaseOfA of contigA stands opposite base firstBaseOfAInB of contigB;
 // the bases of contigA before it have no partner. Both count from 1.
@@ -224,7 +230,13 @@ struct Orf {
   int aa = 0;
   std::vector<u8> protein;                               // codes of AMINO
 };
-struct Orfs { std::vector<Orf> list; std::vector<int> owner; };   // owner[p] = index of the gene at p, or -1
+struct ProteinWords;                                     // see proteins.cpp
+struct Orfs {
+  std::vector<Orf> list;                                 // the longest first
+  std::vector<int> owner;                                // owner[p] = index of the gene at p, or -1
+  std::shared_ptr<const ProteinWords> words;             // for compareProteins
+  std::vector<int> number;                               // number[i] = the number of gene list[i] along the genome, from 1: contig after contig, by start. 1 = the first gene of the first contig
+};
 Orfs predictOrfs(const Genome& genome, int geneticCode = S::geneticCode);   // 11, or 4: there TGA is no stop codon. The letters of the proteins are always those of code 11
 
 struct ProteinPair { int a = 0, b = 0; double identity = 0, coverage = 0; };   // percent
@@ -232,7 +244,8 @@ struct ProteinPair { int a = 0, b = 0; double identity = 0, coverage = 0; };   /
 // protein of the other genome is closer to another protein. NOT_SIMILAR = no protein reaches S::protIdentity and S::protCoverage.
 enum Lone : u8 { EXTRA_COPY, CLOSER_PAIR, NOT_SIMILAR, LONES };
 inline const char* const LONE_NAME[LONES] = {"extra copy", "closer pair", "not similar"};
-struct LoneProtein { int protein = 0, hit = -1; u8 why = NOT_SIMILAR; };       // hit = the most similar protein of the other genome, or -1 for NOT_SIMILAR
+// hit = the most similar protein of the other genome, or -1. identity and coverage of this hit in percent, as in ProteinPair.
+struct LoneProtein { int protein = 0, hit = -1; u8 why = NOT_SIMILAR; double identity = 0, coverage = 0; };
 struct ProteinComparison {
   std::vector<ProteinPair> pairs;
   std::vector<LoneProtein> alone[2];                     // proteins of a and of b without a partner
@@ -240,7 +253,7 @@ struct ProteinComparison {
   int countA = 0, countB = 0, identical = 0;
   double shareUsed = 0;
 };
-ProteinComparison compareProteins(const std::vector<Orf>& a, const std::vector<Orf>& b, Run& run);   // does not call run.step()
+ProteinComparison compareProteins(const Orfs& first, const Orfs& second, Run& run);   // does not call run.step()
 
 void variantEffects(std::vector<Variant>& variants, const Genome& A, const Genome& B, const std::vector<Block>& blocks, const Orfs& orfs, const Seq& alignedA);
 
@@ -289,6 +302,7 @@ struct Input {
 };
 
 struct Ledger { int same = 0, snp = 0, unknown = 0, indel = 0, unaligned = 0; };   // every base of a genome, counted once
+struct Gaps { int count = 0, bases = 0, proteins = 0; };   // indels and segments of one genome at assembly gaps, their bases, and the proteins without a partner that touch unknown letters of one of the genomes
 struct Windows { int size = 1000; std::vector<int> offsets, snps, indels, aligned; };   // along the first genome
 
 struct PairResult {
@@ -302,15 +316,21 @@ struct PairResult {
   double afA = 0, afB = 0;
   std::optional<double> ani, alignedIdentity, distanceJC, tetra;
   Ledger ledgerA, ledgerB;
+  Gaps gapsA, gapsB;                                     // these bases are also in the ledger: indel and unaligned
   int blocks = 0, inverted = 0, moved = 0, snpClear = 0, transitions = 0, transversions = 0;
   std::vector<Note> notes;
   std::array<int, 16> snpsByChange{};                    // [ref * 4 + alt]
   int clear = 0, flagged = 0;                            // variants without / with a zone flag
   std::array<int, EFFECTS> byEffect{};
-  std::map<int, int> indelLengths;                       // +3 = three extra bases in the second genome
+  int stopCodons = 0;                                    // different codons that became a stop codon: two SNPs of one codon make one stop codon
+  std::map<int, int> indelLengths;                       // +3 = three extra bases in the second genome. Without assembly gaps
   Windows windows;
+  std::optional<int> denseSnps;                          // chance alone almost never puts this many SNPs into one window, see spreadOf() in conclusion.hpp. Empty = too few SNPs or windows
   std::optional<double> aai;
-  int proteinPairs = 0, proteinsIdentical = 0, proteinsA = 0, proteinsB = 0;
+  int proteinPairs = 0, proteinsA = 0, proteinsB = 0;
+  // Identical = both whole proteins have the same letters. IdenticalAligned = 100% identity in the aligned part. It contains the first group, and
+  // pairs where one protein is longer or has another end.
+  int proteinsIdentical = 0, proteinsIdenticalAligned = 0;
   double proteinShare = 0;
   std::array<int, LONES> aloneA{}, aloneB{};             // proteins without a partner, by reason
   std::map<char, Judged> reads;                          // by the letter of the genome that has reads
@@ -328,6 +348,7 @@ struct PairDetail {
 
 struct GenomeResult {
   std::string sha256, canonical;
+  int gaps = 0, gapBases = 0;                            // runs of S::unknownRun or more unknown letters, and their letters
   int distinctKmers = 0, totalKmers = 0, orfs = 0, gcWindow = 0;
   double repeated = 0;
   double coding = 0;                                     // part of the bases that lies in predicted genes

@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <charconv>
 #include <numeric>
+#include <set>
 
 #include "conclusion.hpp"
 #include "engine.hpp"
@@ -66,6 +67,7 @@ void prepareGenomes(Comparison& c, Prepared& ready, Run& run) {
       result.canonical = canonicalChecksum(genome, run);
     } else if (kind == 3) {
       result.sha256 = sha256(genome.seq.data(), genome.seq.size());
+      for (const Range& gap : unknownRuns(genome)) { result.gaps++; result.gapBases += gap.to - gap.from; }
     } else {
       ready.tetra[i] = tetraZ(genome);
       result.gcWindow = gcWindowSize(genome);
@@ -107,7 +109,7 @@ std::vector<int> onesInWindows(const Genome& genome, const Seq& mask) {
   return out;
 }
 
-// SNPs, indels and aligned bases in windows along the first genome.
+// SNPs, indels and aligned bases in windows along the first genome. An assembly gap is not an indel.
 Windows landscape(const Genome& genome, const Called& called) {
   Windows out;
   out.size = WINDOW;
@@ -116,6 +118,7 @@ Windows landscape(const Genome& genome, const Called& called) {
   out.aligned = onesInWindows(genome, called.alignedA);
   out.snps.assign(std::size_t(n), 0); out.indels = out.snps;
   for (const Variant& v : called.variants) {
+    if (v.zone & GAP) continue;
     const std::size_t i = std::size_t(genome.contigAt(v.a));
     const std::size_t w = std::size_t(out.offsets[i] + std::max(0, v.a - genome.contigs[i].start) / WINDOW);
     (v.type == SNP ? out.snps : out.indels)[w]++;
@@ -152,20 +155,36 @@ void summarisePair(PairResult& r, const Comparison& c, std::size_t x, std::size_
   r.ledgerB = {t.matches, t.mismatches, t.unknownPairs, t.insBases, bases(detail.segments[1])};
   r.blocks = int(detail.blocks.size());
   for (const Block& block : detail.blocks) { r.inverted += block.inverted; r.moved += block.moved; }
+  std::set<std::pair<int, int>> stops;                   // gene and codon
   for (const Variant& v : called.variants) {
-    if (v.type == SNP) r.snpsByChange[std::size_t(v.ref * 4 + v.alt)]++; else r.indelLengths[v.type == INS ? v.length : -v.length]++;
+    if (v.zone & GAP) { Gaps& gaps = v.type == DEL ? r.gapsA : r.gapsB; gaps.count++; gaps.bases += v.length; }
+    if (v.effect == STOP_GAINED) stops.insert({v.orf, v.codon});
+    if (v.type == SNP) r.snpsByChange[std::size_t(v.ref * 4 + v.alt)]++; else if (!(v.zone & GAP)) r.indelLengths[v.type == INS ? v.length : -v.length]++;
     (v.zone ? r.flagged : r.clear)++;
     r.snpClear += v.type == SNP && !v.zone;
     r.byEffect[v.effect]++;
   }
+  r.stopCodons = int(stops.size());
+  for (const int side : {0, 1})
+    for (const Segment& s : detail.segments[side]) if (s.kind == "assembly_gap") { Gaps& gaps = side ? r.gapsB : r.gapsA; gaps.count++; gaps.bases += s.length; }
   r.transitions = r.snpsByChange[2] + r.snpsByChange[8] + r.snpsByChange[7] + r.snpsByChange[13];     // AG GA CT TC
   r.transversions = t.mismatches - r.transitions;
   r.windows = landscape(a, called);
+  if (r.alignable()) if (const Spread spread = spreadOf(r.windows); spread.testable) r.denseSnps = spread.limit;
   r.aai = proteins.aai;
   r.proteinPairs = int(proteins.pairs.size()); r.proteinsIdentical = proteins.identical;
   r.proteinsA = proteins.countA; r.proteinsB = proteins.countB; r.proteinShare = proteins.shareUsed;
   for (const LoneProtein& p : proteins.alone[0]) r.aloneA[p.why]++;
   for (const LoneProtein& p : proteins.alone[1]) r.aloneB[p.why]++;
+}
+
+// How many proteins without a partner touch unknown letters? places = where one of the two genomes is unknown, see markGaps().
+int proteinsAtGaps(const std::vector<LoneProtein>& alone, const std::vector<Orf>& genes, const std::vector<Range>& places) {
+  return int(std::count_if(alone.begin(), alone.end(), [&](const LoneProtein& p) {
+    const Orf& gene = genes[std::size_t(p.protein)];
+    const auto place = std::partition_point(places.begin(), places.end(), [&](const Range& r) { return r.to < gene.start; });       // a gene that ends where the gap begins also counts
+    return place != places.end() && place->from <= gene.end;
+  }));
 }
 
 void comparePair(Comparison& c, std::size_t index, const Prepared& ready, Warnings& warnings, Run& run) {
@@ -175,9 +194,15 @@ void comparePair(Comparison& c, std::size_t index, const Prepared& ready, Warnin
   PairResult& r = c.pairs[index];
   PairDetail& detail = c.details[index];
   r.name = labelOf(x) + labelOf(y); r.first = a.label; r.second = b.label;
+  run.step("Comparing k-mers" + label);
+  int shared = 0;                                        // distinct 21-mers in both genomes: AB and ABC, for example
+  for (const auto& [names, count] : c.sharing) if (names.find(a.label) != std::string::npos && names.find(b.label) != std::string::npos) shared += count;
+  r.words = kmerSimilarity(shared, ready.tables[x].distinct, ready.tables[y].distinct);
+  r.tetra = pearson(ready.tetra[x], ready.tetra[y]);
   Called called;
   ProteinComparison proteins;
-  run.pool.each(3, [&](std::size_t part) {               // three independent levels at the same time
+  std::array<std::vector<Range>, 2> unknown;             // places where one of the two genomes has an assembly gap
+  run.pool.each(2, [&](std::size_t part) {               // two independent levels at the same time
     if (part == 0) {
       Alignment alignment = buildBlocks(a, ready.tables[x], b, ready.tables[y], run, label);
       run.step("Listing variants" + label);
@@ -189,24 +214,27 @@ void comparePair(Comparison& c, std::size_t index, const Prepared& ready, Warnin
       detail.segments[1] = findSegments(b, called.alignedB, ready.unique[y], ready.tables[x], run);
       called.alignedB = Seq();
       detail.blocks = std::move(alignment.blocks);
+      unknown = markGaps(called.variants, detail.segments[0], detail.segments[1], detail.blocks, a, b);
       pairSegments(detail.segments[0], detail.segments[1], detail.blocks, a, b);
       variantEffects(called.variants, a, b, detail.blocks, c.orfs[x], called.alignedA);
-    } else if (part == 1) {
-      run.step("Comparing predicted proteins" + label);
-      proteins = compareProteins(c.orfs[x].list, c.orfs[y].list, run);
+      for (Variant& v : called.variants)                 // nobody knows how many bases an assembly gap has, so it has no known effect on a gene
+        if (v.zone & GAP) { v.effect = v.orf >= 0 ? EFFECT_UNKNOWN : OUTSIDE; v.orf = v.aaFrom = v.aaTo = -1; v.codon = 0; }
     } else {
-      run.step("Comparing k-mers" + label);
-      r.words = kmerSimilarity(ready.tables[x], ready.tables[y], run.pool);
-      r.tetra = pearson(ready.tetra[x], ready.tetra[y]);
+      run.step("Comparing predicted proteins" + label);
+      proteins = compareProteins(c.orfs[x], c.orfs[y], run);
     }
   });
   summarisePair(r, c, x, y, called, detail, proteins);
+  r.gapsA.proteins = proteinsAtGaps(proteins.alone[0], c.orfs[x].list, unknown[0]);
+  r.gapsB.proteins = proteinsAtGaps(proteins.alone[1], c.orfs[y].list, unknown[1]);
   for (const int side : {0, 1}) {
     const std::size_t own = side ? y : x, other = side ? x : y;
     if (!c.genomeResults[own].reads || !r.alignable()) continue;
     run.check();
-    const Judged judged = judgeVariants(called.variants, side, a, b, ready.tables[x], ready.tables[y], ready.counts[own][x], ready.counts[own][y],
+    Judged judged = judgeVariants(called.variants, side, a, b, ready.tables[x], ready.tables[y], ready.counts[own][x], ready.counts[own][y],
                                         c.genomeResults[own].reads->threshold, run.pool);
+    for (const Variant& v : called.variants)             // an assembly gap is not a difference, so the reads have nothing to test there
+      if (v.zone & GAP) { const Verdict was = v.reads[side].verdict; (was == SUPPORTED ? judged.supported : was == CONTRADICTED ? judged.contradicted : was == MIXED ? judged.mixed : judged.unclear)--; }
     r.reads[c.genomes[own].label] = judged;
     const int sure = judged.supported + judged.contradicted;
     if (sure >= 20 && judged.contradicted > sure / 2.0)
@@ -379,7 +407,7 @@ void writeReads(Json& json, const ReadStats& r) {
 void writeGenome(Json& json, const Genome& g, const GenomeResult& r, bool names) {
   json.open('{').field("label", std::string_view(&g.label, 1));
   if (names) json.field("file", g.file).field("title", g.title);
-  json.field("length", g.length).field("known", g.known).field("unknown", g.unknown).field("gc", 100 * double(g.count[1] + g.count[2]) / g.known);
+  json.field("length", g.length).field("known", g.known).field("unknown", g.unknown).key("gaps").open('{').field("count", r.gaps).field("bases", r.gapBases).close().field("gc", 100 * double(g.count[1] + g.count[2]) / g.known);
   json.key("count").open('[');
   for (const int count : g.count) json.value(count);
   json.close().field("n50", g.n50).key("contigs").open('[');
@@ -411,6 +439,7 @@ void writePair(Json& json, const PairResult& p, bool names) {
     .field("ins", ifAligned(p.total.ins)).field("del", ifAligned(p.total.del)).field("insBases", ifAligned(p.total.insBases)).field("delBases", ifAligned(p.total.delBases));
   ledger("ledgerA", p.ledgerA);
   ledger("ledgerB", p.ledgerB);
+  for (const auto& [name, g] : {std::pair("gapsA", p.gapsA), std::pair("gapsB", p.gapsB)}) json.key(name).open('{').field("count", g.count).field("bases", g.bases).field("proteins", g.proteins).close();
   json.field("blocks", p.blocks).field("inverted", p.inverted).field("moved", p.moved);
   if (names) {
     json.key("notes").open('[');
@@ -424,6 +453,7 @@ void writePair(Json& json, const PairResult& p, bool names) {
   list("snpsByChange", p.snpsByChange);
   json.field("transitions", p.transitions).field("transversions", p.transversions).key("byZone").open('{').field("clear", p.clear).field("flagged", p.flagged).close();
   list("byEffect", p.byEffect);
+  json.field("stopCodons", p.stopCodons).field("denseSnps", p.denseSnps);
   json.key("indelLengths").open('{');
   for (const auto& [length, count] : p.indelLengths) json.field((length > 0 ? "+" : "") + std::to_string(length), count);
   json.close().field("snpClear", p.snpClear).field("variantCount", p.clear + p.flagged).field("windowSize", p.windows.size)
@@ -533,20 +563,21 @@ Comparison compareGenomes(const std::vector<Input>& inputs, Run& run) {
   prepareGenomes(c, ready, run);
   useReads(files, c, ready, run);
 
+  std::vector<const KmerTable*> tables;
+  for (const KmerTable& table : ready.tables) tables.push_back(&table);
+  c.sharing = kmerSharing(tables, run.pool);
   c.pairs.resize(pairs); c.details.resize(pairs);
   warnings.assign(pairs, {});
-  run.pool.each(pairs + 1, [&](std::size_t i) {
-    if (i < pairs) { comparePair(c, i, ready, warnings[i], run); return; }
-    std::vector<const KmerTable*> tables;
-    for (const KmerTable& table : ready.tables) tables.push_back(&table);
-    c.sharing = kmerSharing(tables, run.pool);
-  });
+  run.pool.each(pairs, [&](std::size_t i) { comparePair(c, i, ready, warnings[i], run); });
   for (const Warnings& list : warnings) c.warnings.insert(c.warnings.end(), list.begin(), list.end());
-  c.proteinGroups = groupProteins(c);
-  ready = Prepared();                                    // the largest arrays: free them before the report is made
-  for (Orfs& orfs : c.orfs) orfs.owner = std::vector<int>();
-
-  if (n == 3) { run.step("Comparing the three genomes"); c.three = compareThree(c, run.pool); }
+  if (n == 3) run.step("Comparing the three genomes");
+  run.pool.each(n + 2, [&](std::size_t i) {              // free the largest arrays before the report is made; this takes time, too
+    if (i == 0) { if (n == 3) c.three = compareThree(c, run.pool); }
+    else if (i == 1) c.proteinGroups = groupProteins(c);
+    else { ready.tables[i - 2] = KmerTable(); ready.unique[i - 2] = Seq(); }
+  });
+  ready = Prepared();
+  for (Orfs& orfs : c.orfs) { orfs.owner = std::vector<int>(); orfs.words.reset(); }
   c.digest = digestOf(c, run);
   return c;
 }

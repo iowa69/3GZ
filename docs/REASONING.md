@@ -56,20 +56,22 @@ There are 364 different combinations of three classes (12 x 13 x 14 / 6), and 1,
 
 Each step has five parts: the question, why we ask it now, what we see, what it means, and what is still open. The open point is the reason for the next step.
 
+There is also a short form for the table of the whole chain. `brief` is the direct answer to the question, in one short sentence for each pair. `openBrief` is the open point as one short question, and it leads to the next step. Every step has both, except the last one ("answer"). The short form follows the same rules: it has no number that is not in "what we see" (numbers can be rounded), and it says "may" or "probably" where the long text does.
+
 | Step | What we see | What it can show | What it cannot show, so we go on |
 |---|---|---|---|
-| 1 size | length, contigs, GC content, unknown letters | Different lengths: not identical. GC more than 1 point apart: a sign of two species (Meier-Kolthoff et al. 2014) | Equal numbers prove nothing |
+| 1 size | length, contigs, GC content, unknown letters, gaps in the assembly | Different lengths: not identical. GC more than 1 point apart: a sign of two species (Meier-Kolthoff et al. 2014) | Equal numbers prove nothing |
 | 2 kmers | shared 21-mers, Mash estimate | How much sequence is shared | Words have no position. A missing word can be one SNP or a missing piece |
 | 3 synteny | aligned part, blocks, order, strand | Which parts belong together, and if a comparison of bases is fair | Bases inside a block can be different |
 | 4 landscape | SNPs, ANI, windows with no SNP or with many SNPs | On which side of the limits the pair is, and if the SNPs are clustered | Bases without a partner are not in the ANI |
-| 5 events | pieces of 50 bases or more: extra, replaced, moved | If whole pieces or single bases make most of the difference | A pair does not show if a piece was gained or lost |
+| 5 events | pieces of 50 bases or more: extra, replaced, moved. Pieces at gaps in an assembly are named, but not counted | If whole pieces or single bases make most of the difference | A pair does not show if a piece was gained or lost |
 | 6 letters | kinds of changes, small indels, difficult places | How certain the calls are | If a change matters for a protein |
-| 7 proteins | AAI, SNPs that keep the amino acid, broken genes | Signs of natural selection. For distant genomes: a guide to the genus | If a difference is real, or an error in an assembly |
+| 7 proteins | AAI, SNPs that keep the amino acid, new stop codons, shifts of the reading frame, cut genes | Signs of natural selection. For distant genomes: a guide to the genus | If a difference is real, or an error in an assembly |
 | reads (if given) | bases that the reads show at each difference | Probable errors in an assembly | Systematic errors: the assembly was made from such reads |
 | three (if three genomes) | positions where only one genome is different | The odd one out, and sometimes the direction of a change (section 5) | The cause |
 | answer | the class of each pair | The headline | The cause: section 4 |
 
-The chain depends on the genomes. Texts that are the same for several pairs are written once. All seven levels are always in the list. `needed: false` marks a level that has nothing to do:
+The chain depends on the genomes. All seven levels are always in the list. `needed: false` marks a level that has nothing to do:
 
 | Situation | Chain |
 |---|---|
@@ -84,9 +86,34 @@ Two files can have no SNP, no indel and no piece of 50 bases or more, and still 
 
 "What it means" has no number that is not in "what we see", except the published limits. The test checks this.
 
+**One sentence for several pairs.** A statement that is true for all pairs has no names in front of it. If it is true for some pairs, their names come first: "A and C, B and C: Many words are only in one genome." If two statements have the same words and only the numbers are different, they become one sentence with both numbers. The numbers have the order of the names: "A and C, B and C: 85.9% and 86.3% of the SNPs are outside ..." In the texts of the steps, this is done only if the numbers are similar (the larger one is at most two times the smaller one), because 24 SNPs and 46,624 SNPs are not one statement.
+
+**The order of contigs.** If a genome has several contigs, the file does not tell their order or their direction. So the text says "inside each contig, all blocks have the same order and direction". It never says that the whole genomes have the same order.
+
+**Difficult places.** Three kinds of places are difficult: repeats, the ends of contigs, and runs of equal bases. In these places, errors are more frequent. Differences that are close to each other (clusters) are not a difficult place: recombination also makes clusters.
+
+**Stop codons.** Two SNPs can be in one codon. So 3GZ counts codons (a gene and a codon number), not SNPs: "83 codons became a stop codon" (`stopCodons`). In the example of 3GZ (genomes A and C), 91 SNPs and indels did this.
+
+### Gaps in an assembly
+
+A run of 10 or more unknown letters (N) is a gap in the assembly (setting `unknownRun`). QUAST cuts scaffolds at the same number (Gurevich et al. 2013, and the manual of QUAST). Often the number of N is not the real length of the gap. So the length of the missing piece is unknown too.
+
+An indel or a segment without a partner is an `assembly_gap`, and not a difference, in two cases:
+
+1. At least half of its own letters are in such a run.
+2. The other genome has such a run at the same place. Then the piece can be there too, but the assembly does not show it.
+
+If two segments face each other and have a similar size, both are an assembly gap, or none of them.
+
+An assembly gap has its own count and number of bases for each genome of a pair (`gapsA`, `gapsB`). It is not in the count of pieces, of small indels, of insertion sequences or of shifts of the reading frame, and it has no effect on a gene. Its bases stay in the balance of all bases, because every base must be counted once. It also stays in the AF: 3GZ cannot align unknown bases, so a genome with many gaps has a lower AF.
+
+A large piece with a small gap inside is still a difference. For example: a plasmid of 60,000 bases that contains 100 N. Most of its bases are known, and the other genome has no gap where they could be hidden.
+
+The text under "what we cannot be sure about" gives the number of unknown letters and gaps of each genome, and the number of predicted proteins without a partner whose genes touch a gap.
+
 ## 4. Why are they different? Eight possible reasons
 
-For each reason and each pair, 3GZ gives facts for it, facts against it, what is missing, and how to check it. Pairs with the same status are one entry. One observation often fits two reasons. Then both reasons have it.
+For each reason and each pair, 3GZ gives facts for it, facts against it, what is missing, and how to check it. Pairs with the same status are one entry. One observation often fits two reasons. Then both reasons have it. Each fact names the graph or table of the report that shows it (`see`). `null` means that the report has no such graph, for example for "The number of SNPs gives no date".
 
 | Status | Meaning |
 |---|---|
@@ -108,7 +135,7 @@ For each reason and each pair, 3GZ gives facts for it, facts against it, what is
 
 If the class is "identical", there is no difference, so there are no reasons. If it is "written differently", there is one reason: choices of the assembly.
 
-**Are the SNPs clustered?** 3GZ counts the SNPs in windows of 1,000 bases with at least 500 aligned bases. It needs 20 SNPs and 20 windows. If the SNPs fell by chance, the number in a window of *n* aligned bases would follow a binomial distribution with *n* trials and the mean SNP rate. A window is *dense* if it has at least *c* SNPs. *c* is the smallest number for which chance gives fewer than 0.01 such windows in the whole genome (the sum over all windows). Genes that change faster than others also make dense windows, so they are a sign of recombination, but not a proof. Below 90% ANI, this effect is strong, and 3GZ does not make the test.
+**Are the SNPs clustered?** 3GZ counts the SNPs in windows of 1,000 bases with at least 500 aligned bases. It needs 20 SNPs and 20 windows. If the SNPs fell by chance, the number in a window of *n* aligned bases would follow a binomial distribution with *n* trials and the mean SNP rate. A window is *dense* if it has at least *c* SNPs. *c* is the smallest number for which chance gives fewer than 0.01 such windows in the whole genome (the sum over all windows). It is in the results as `denseSnps`, and it is `null` if the test is not possible. Genes that change faster than others also make dense windows, so they are a sign of recombination, but not a proof. Below 90% ANI, this effect is strong, and 3GZ does not make the test.
 
 **Do SNPs keep the amino acid more often than by chance?** 3GZ tries all nine changes of each codon in the predicted genes of the first genome. It counts how many keep the amino acid, separately for transitions and transversions, and weights them as in the real SNPs. This is the value by chance. "More" means more than 3 standard errors, with at least 20 SNPs in genes.
 
@@ -120,8 +147,8 @@ If the class is "identical", there is no difference, so there are no reasons. If
 
 Two genomes never show which one changed. With three genomes, 3GZ gives a direction only if one genome alone has more than half of the positions where the three do not agree. It is the odd one out, for example C. The text then says:
 
-- "If C separated first, the simplest explanation is: A changed at the 10 positions where only A is different." With C as the outgroup, one change on the way to A is enough. Any other explanation needs at least two changes.
-- "At the positions where only C is different, we cannot say if C changed, or the ancestor of A and B." One change is enough in both cases.
+- "If C separated first, the simplest explanation is that A changed where only A is different, and B changed where only B is different." With C as the outgroup, one change on the way to A is enough. Any other explanation needs at least two changes.
+- "Where only C is different, we cannot say if C changed, or the ancestor of A and B." One change is enough in both cases.
 
 The first sentence has an "if", because three genomes without a known root do not prove that C separated first. An error in an assembly can look like a change, and the text says this too.
 
@@ -152,12 +179,14 @@ The published limits are in `engine/settings.hpp` (namespace `L`). `strainPart` 
 
 ## 7. How the rules are tested
 
-`python3 tests/reasoning_cases.py` has two parts.
+Two programs test the rules. `python3 tests/reasoning_cases.py` has two parts.
 
-1. **All combinations.** All 1,728 combinations of three classes, 2,500 combinations with pairs close to a limit, and 6,000 cases with random numbers go through the real code. A second program, in Python, was written from this file. It does not know the classes of the engine. It reads each sentence of the headline, and asks if the numbers of the pairs make this sentence true. A sentence that it does not know is a mistake. It also checks that each pair is described, that no species statements contradict each other, the groups, how sure we are, and the form of all steps and reasons.
-2. **Planted genomes.** 32 cases with known changes, for example a lost plasmid, a contig two times, three copies of a mobile element, three regions from another strain, and three genomes on both sides of a limit. Each case must give the expected headline and reasons.
+1. **All combinations.** All 1,728 combinations of three classes, 2,500 combinations with pairs close to a limit, and 6,000 cases with random numbers go through the real code. A second program, in Python, was written from this file. It does not know the classes of the engine. It reads each sentence of the headline, and asks if the numbers of the pairs make this sentence true. A sentence that it does not know is a mistake. It also checks that each pair is described, that no species statements contradict each other, the groups, how sure we are, and the form of all steps and reasons. The short answers (`brief`) are read in the same way: each one must be a known sentence, and it must be true for the numbers.
+2. **Planted genomes.** 38 cases with known changes, for example a lost plasmid, a gap in an assembly, a contig two times, three copies of a mobile element, three regions from another strain, and three genomes on both sides of a limit. Each case must give the expected headline and reasons.
 
 `--show "a plasmid lost"` prints all texts of a case.
+
+`python3 tests/fixed_report.py` calculates numbers again that the texts use: positions where one of three genomes is different, stop codons, bases at assembly gaps, and the limit for dense windows. It also compares three genomes, and then each pair alone. Every sentence about several pairs must say about each pair exactly what the comparison of two genomes says.
 
 ## 8. Known limits of this reasoning
 
@@ -165,10 +194,11 @@ The published limits are in `engine/settings.hpp` (namespace `L`). `strainPart` 
 - 3GZ does not know what genes do. So it cannot name a plasmid, a phage or a transposase.
 - Recombination with a very similar strain leaves no dense window. Short regions can be missed.
 - Contamination by a very similar strain is seen only with reads, and not always.
+- A gap in an assembly hides differences. 3GZ says how many letters are unknown, but not what they hide. If a run of N stands inside a real difference, this difference is also named an assembly gap.
 - "Unlikely" means "3GZ found no sign of it". It does not mean "impossible".
 - The planted genomes are random DNA with artificial genes. Real evolution is more complex.
 - The author of the Python checker also wrote the engine part. So the two are independent programs, but not from two independent people.
 
 ## Sources
 
-Croucher et al. 2015, doi 10.1093/nar/gku1196 - Jain et al. 2018, 10.1038/s41467-018-07641-9 - Mahillon & Chandler 1998, 10.1128/MMBR.62.3.725-774.1998 - Meier-Kolthoff et al. 2014, Richter & Rossello-Mora 2009, Riesco & Trujillo 2024, Rodriguez-R et al. 2024, Shaw & Yu 2023, Yoon et al. 2017: see `SOURCES` in `engine/settings.hpp` - Varghese et al. 2015, 10.1093/nar/gkv657
+Croucher et al. 2015, doi 10.1093/nar/gku1196 - Gurevich et al. 2013 (QUAST), 10.1093/bioinformatics/btt086. The number 10 is in the manual of QUAST, quast.sourceforge.net/docs/manual.html - Jain et al. 2018, 10.1038/s41467-018-07641-9 - Mahillon & Chandler 1998, 10.1128/MMBR.62.3.725-774.1998 - Meier-Kolthoff et al. 2014, Richter & Rossello-Mora 2009, Riesco & Trujillo 2024, Rodriguez-R et al. 2024, Shaw & Yu 2023, Yoon et al. 2017: see `SOURCES` in `engine/settings.hpp` - Varghese et al. 2015, 10.1093/nar/gkv657

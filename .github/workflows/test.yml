@@ -123,8 +123,12 @@ jobs:
         run: python tests/fixed_align.py --engine "$PROGRAM"
       - name: Mistakes that the reviews found - the numbers
         run: python tests/fixed_numbers.py --engine "$PROGRAM"
+      - name: Small genomes with a known answer
+        run: python tests/known_answers.py --engine "$PROGRAM"
       - name: Mistakes that the reviews found - wrong files, full disks, Ctrl+C, memory
         run: python tests/fixed_robust.py --engine "$PROGRAM"
+      - name: What the report needs from the engine - gaps in an assembly, stop codons, short sentences
+        run: python tests/fixed_report.py --engine "$PROGRAM"
       - name: Random genomes, letter by letter
         run: python tests/random_genomes.py --engine "$PROGRAM"
       - name: The conclusion and its reasons
@@ -206,7 +210,9 @@ jobs:
           python3 tests/review_cases.py --engine "$engine"
           python3 tests/fixed_align.py --engine "$engine"
           python3 tests/fixed_numbers.py --engine "$engine"
+          python3 tests/known_answers.py --engine "$engine"
           python3 tests/fixed_robust.py --engine "$engine"
+          python3 tests/fixed_report.py --engine "$engine"
           python3 tests/random_genomes.py --count 200 --engine "$engine"
           python3 tests/reasoning_cases.py --engine "$engine"
           python3 tests/command_cases.py --engine "$engine"

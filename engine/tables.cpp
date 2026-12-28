@@ -206,6 +206,7 @@ std::string variantsVcf(const Comparison& c, std::size_t pair) {
     "##FILTER=<ID=contig_end,Description=\"Less than " + std::to_string(S::endZone) + " bases from the end of a contig\">\n"
     "##FILTER=<ID=homopolymer,Description=\"Indel in a run of " + std::to_string(S::homopolymer) + " or more equal bases\">\n"
     "##FILTER=<ID=cluster,Description=\"Less than " + std::to_string(S::k) + " bases from another difference\">\n"
+    "##FILTER=<ID=assembly_gap,Description=\"At a run of " + std::to_string(S::unknownRun) + " or more unknown letters (N) in one of the genomes. Nobody knows which bases stand there, so this is not a known difference\">\n"
     "##INFO=<ID=TYPE,Number=1,Type=String,Description=\"SNP, INS (extra bases in " + second + "), DEL (missing bases in " + second + ") or DELINS (both at the same place)\">\n"
     "##INFO=<ID=B_CONTIG,Number=1,Type=String,Description=\"Contig of " + second + "\">\n"
     "##INFO=<ID=B_POS,Number=1,Type=Integer,Description=\"Position in " + second + ", on its forward strand\">\n"
@@ -291,6 +292,8 @@ void addGenome(Summary& s, const Genome& g, const GenomeResult& r) {
   s.add("gc", percent(g.count[1] + g.count[2], g.known), "percent", "GC content: G and C divided by A, C, G and T.");
   for (std::size_t i = 0; i < 4; i++) s.add(std::string("bases_") + "ACGT"[i], g.count[i], "bases", std::string("The number of ") + "ACGT"[i] + " on the strand that the file shows.");
   s.add("unknown", g.unknown, "bases", "Unknown letters, for example N. They are never a match and never a SNP.");
+  s.add("assembly_gaps", r.gaps, "gaps", "Runs of 10 or more unknown letters. Nobody knows which bases stand there, and often not how many.");
+  s.add("assembly_gap_bases", r.gapBases, "bases", "The unknown letters in these gaps.");
   s.add("repeated", decimal(100 * r.repeated), "percent", "Known bases where no 21-mer is unique in its own genome.");
   s.add("distinct_kmers", r.distinctKmers, "21-mers", "Different words of 21 bases. A word and its reverse complement count as one.");
   s.add("total_kmers", r.totalKmers, "21-mers", "All words of 21 bases, with their copies.");
@@ -322,15 +325,15 @@ void addReads(Summary& s, const Genome& g, const ReadStats& r) {
   s.add("allele_limit", r.threshold, "reads", "An allele needs at least this many reads to be supported.");
 }
 
-// Differences of S::largeEvent bases or more, as the report lists them.
+// Differences of S::largeEvent bases or more, as the report lists them. Assembly gaps are not differences.
 struct Event { int count = 0; i64 bases = 0; void add(int length) { count++; bases += length; } };
 struct Events { Event onlyFirst, onlySecond, divergent, inverted, moved; };
 Events eventsOf(const PairDetail& d) {
   Events out;
-  for (const Variant& v : d.variants) if (v.type != SNP && v.length >= S::largeEvent) (v.type == DEL ? out.onlyFirst : out.onlySecond).add(v.length);
+  for (const Variant& v : d.variants) if (v.type != SNP && v.length >= S::largeEvent && !(v.zone & GAP)) (v.type == DEL ? out.onlyFirst : out.onlySecond).add(v.length);
   for (const int side : {0, 1})
     for (const Segment& s : d.segments[side]) {
-      if (s.length < S::largeEvent) continue;
+      if (s.length < S::largeEvent || s.kind == "assembly_gap") continue;
       if (s.kind != "divergent") (side ? out.onlySecond : out.onlyFirst).add(s.length);
       else if (side == 0) out.divergent.add(s.length);   // its partner in the second genome is the same event
     }
@@ -372,25 +375,26 @@ void addPair(Summary& s, const Comparison& c, const PairResult& p, const PairDet
     s.add("ts_tv", p.transversions ? decimal(double(p.transitions) / p.transversions) : "-", "ratio", "Transitions divided by transversions. If all changes were equally likely, it would be 0.5.");
     for (std::size_t x = 0; x < 16; x++)
       if (x / 4 != x % 4) s.add(std::string("snps_") + "ACGT"[x / 4] + "_to_" + "ACGT"[x % 4], p.snpsByChange[x], "SNPs", std::string("Base ") + "ACGT"[x / 4] + " in genome " + A + ", base " + "ACGT"[x % 4] + " in genome " + B + ".");
-    const i64 small = std::count_if(d.variants.begin(), d.variants.end(), [](const Variant& v) { return v.type != SNP && v.length < S::largeEvent; });
-    s.add("insertions", p.total.ins, "indels", "Places inside the blocks where genome " + B + " has extra bases.");
+    const i64 small = std::count_if(d.variants.begin(), d.variants.end(), [](const Variant& v) { return v.type != SNP && v.length < S::largeEvent && !(v.zone & GAP); });
+    s.add("insertions", p.total.ins, "indels", "Places inside the blocks where genome " + B + " has extra bases. Assembly gaps are also counted here.");
     s.add("inserted_bases", p.total.insBases, "bases", "All bases of these insertions.");
-    s.add("deletions", p.total.del, "indels", "Places inside the blocks where bases of genome " + A + " are missing in genome " + B + ".");
+    s.add("deletions", p.total.del, "indels", "Places inside the blocks where bases of genome " + A + " are missing in genome " + B + ". Assembly gaps are also counted here.");
     s.add("deleted_bases", p.total.delBases, "bases", "All bases of these deletions.");
-    s.add("small_indels", small, "indels", "Insertions and deletions shorter than 50 bases.");
+    s.add("small_indels", small, "indels", "Insertions and deletions shorter than 50 bases, without assembly gaps.");
     // The zones: how certain is each call? One variant can be in more than one zone.
     const std::pair<int, std::string> zones[] = {{0, "without a warning"}, {REPEAT, "in a repeat, or with an allele that also exists elsewhere"}, {CONTIG_END, "less than 100 bases from the end of a contig"},
-      {HOMOPOLYMER, "in a run of 6 or more equal bases"}, {CLUSTER, "less than 21 bases from another difference"}};
+      {HOMOPOLYMER, "in a run of 6 or more equal bases"}, {CLUSTER, "less than 21 bases from another difference"}, {GAP, "at a run of 10 or more unknown letters (N)"}};
     for (const auto& [zone, words] : zones) {
       i64 snps = 0, indels = 0;
       for (const Variant& v : d.variants) if (zone ? v.zone & zone : !v.zone) (v.type == SNP ? snps : indels)++;
-      if (zone != HOMOPOLYMER) s.add("snps_" + zoneText(zone), snps, "SNPs", "SNPs " + words + ".");   // this zone is only for indels: the length of a run is hard to read, its letter is not
+      if (zone != HOMOPOLYMER && zone != GAP) s.add("snps_" + zoneText(zone), snps, "SNPs", "SNPs " + words + ".");   // these two zones are only for indels: the length of a run is hard to read, its letter is not
       s.add("indels_" + zoneText(zone), indels, "indels", "Insertions and deletions " + words + ".");
     }
     int windows = 0, withoutSnp = 0;
     for (std::size_t w = 0; w < p.windows.aligned.size(); w++) if (p.windows.aligned[w] >= 500) { windows++; withoutSnp += !p.windows.snps[w]; }
     s.add("windows", windows, "windows", "Windows of 1,000 bases of genome " + A + " with 500 or more aligned bases.");
     s.add("windows_without_snp", withoutSnp, "windows", "These windows without any SNP.");
+    s.add("dense_window", p.denseSnps ? std::to_string(*p.denseSnps) : "-", "SNPs", "If chance alone places the SNPs, fewer than 0.01 of these windows have this many SNPs or more. No value if there are fewer than 20 SNPs or 20 windows.");
   }
 
   // The ledger: every base of each genome is in exactly one of five groups.
@@ -421,6 +425,10 @@ void addPair(Summary& s, const Comparison& c, const PairResult& p, const PairDet
   addEvent("divergent", events.divergent, "Places where both genomes have a piece of similar size, but the pieces do not align");
   addEvent("inverted", events.inverted, "Blocks on the opposite strand");
   addEvent("moved", events.moved, "Blocks at another place, on the same strand");
+  for (const auto& [label, g] : {std::pair(A, p.gapsA), std::pair(B, p.gapsB)}) {
+    s.add("assembly_gaps_" + label, g.count, "pieces", "Pieces of genome " + label + " of any size, without a partner, at a run of 10 or more unknown letters in one of the two genomes. They are not known differences, and in no other row about pieces.");
+    s.add("assembly_gaps_" + label + "_bases", g.bases, "bases", "All bases of these pieces.");
+  }
 
   s.add("aai", decimal(p.aai), "percent", "Average amino acid identity: the mean identity of all pairs of matching proteins.");
   s.add("protein_pairs", p.proteinPairs, "pairs", "Pairs of proteins that are the best hit of each other.");
@@ -431,11 +439,14 @@ void addPair(Summary& s, const Comparison& c, const PairResult& p, const PairDet
     "no protein of the other genome has 30% identity or more, and a coverage of 70% or more"};
   for (const auto& [label, alone] : {std::pair(A, p.aloneA), std::pair(B, p.aloneB)})
     for (std::size_t why = 0; why < LONES; why++) s.add("proteins_alone_" + label + "_" + rowName(LONE_NAME[why]), alone[why], "proteins", "Predicted proteins of genome " + label + " without a partner: " + reasons[why] + ".");
+  for (const auto& [label, g] : {std::pair(A, p.gapsA), std::pair(B, p.gapsB)})
+    s.add("proteins_alone_" + label + "_at_gaps", g.proteins, "proteins", "Of all these proteins of genome " + label + " without a partner: those whose gene touches unknown letters in one of the two genomes. Their partner may only be unknown.");
   if (p.alignable()) {
     const char* const words[EFFECTS] = {"outside all predicted genes", "that do not change the amino acid", "that change one amino acid", "that make a new stop codon", "that remove a stop codon", "in a start codon",
-      "that shift the reading frame", "that keep the reading frame, and bring no new stop codon into the protein", "that cut a predicted gene or remove it", "that give a codon with an unknown base"};
+      "that shift the reading frame", "that keep the reading frame, and bring no new stop codon into the protein", "that cut a predicted gene or remove it", "that give a codon with an unknown base, or stand at an assembly gap in a gene"};
     for (std::size_t e = 0; e < EFFECTS; e++) {
       s.add("effect_" + rowName(EFFECT_NAME[e]), p.byEffect[e], "variants", std::string("SNPs and indels ") + words[e] + ".");
+      if (e == STOP_GAINED) s.add("stop_codons", p.stopCodons, "codons", "Different codons that became a stop codon. Two SNPs in one codon make one stop codon, so this can be fewer than the variants.");
     }
   }
   for (const auto& [genome, j] : p.reads) {

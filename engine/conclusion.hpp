@@ -45,12 +45,16 @@ struct ChainStep {
   std::string question, because;
   std::vector<Seen> seen;
   std::string means, open;
+  // The short form for the table of the whole chain. brief = the direct answer to the question: one short sentence for each pair, or for several pairs.
+  // openBrief = the open point as one short question. It leads to the next step. Both are empty only in the step "answer".
+  std::string brief, openBrief;
 };
+struct Fact { std::string text, see; };                  // see = the id of the graph, table or section of the report that shows this fact. Empty = nothing shows it
 struct Reason {
   std::string id, title;
   std::vector<std::string> who;                          // the pairs of genomes: "AB", "AC", "BC"
   std::string status;                                    // supported, possible, unlikely or not_tested
-  std::vector<std::string> supports, against, missing;
+  std::vector<Fact> supports, against, missing;
   std::string check;
 };
 struct Unsure { std::string title, text; };
@@ -66,6 +70,15 @@ struct Conclusion {
 };
 
 Conclusion conclude(const Comparison& c);
+
+// Would chance alone place the SNPs like this? limit = the fewest SNPs in one window that chance alone almost never gives (less than R::byChance windows).
+struct Spread {                                          // SNPs in windows along the first genome
+  int windows = 0, empty = 0, limit = 0, dense = 0;      // dense = windows with at least "limit" SNPs
+  i64 snps = 0, inDense = 0;
+  double expectedEmpty = 0;
+  bool testable = false;                                 // there are at least R::fewest SNPs and windows
+};
+Spread spreadOf(const Windows& windows);
 // ANI or AAI: "98.71%". It has more digits if a rounded value would lie on the wrong side of 100% or of a limit: "99.99998%", "94.997%".
 std::string similarityText(double percent);
 std::string conclusionJson(const Conclusion& conclusion);

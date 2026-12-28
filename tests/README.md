@@ -25,7 +25,9 @@ add `--engine path/to/3GZ`.
 | `python3 tests/review_cases.py` | 36 small cases. Each one was a mistake in an earlier version. |
 | `python3 tests/fixed_align.py` | Which base stands opposite which base? Mistakes that the reviews found, for example repeats, plasmids and the start point of a circle. Small genomes, so the right answer is known. |
 | `python3 tests/fixed_numbers.py` | The same for the numbers: core, branches, proteins and AAI, effects, reads. |
+| `python3 tests/known_answers.py` | Small genomes with a known answer for all parts of 3GZ. Python calculates every number a second time, from its definition. `--seed 2` makes other genomes. See below. |
 | `python3 tests/fixed_robust.py` | The same for wrong files, full disks, Ctrl+C, two programs at one time, and too little memory. |
+| `python3 tests/fixed_report.py` | What the report needs from the engine: gaps in an assembly (runs of N), stop codons, positions of the three genomes, and the graph for each fact. |
 | `python3 tests/fixed_window.py` | The program file, READ-ME-FIRST, the licences and the zips. |
 | `python3 tests/random_genomes.py` | 600 comparisons of small random genomes. A + the reported changes = B, letter by letter, in the tables and in the VCF file. It finds mistakes that nobody planted. |
 | `python3 tests/reasoning_cases.py` | The conclusion: all combinations of the classes, compared with a second program in Python, and 32 planted cases. The first part needs a C++ compiler. `docs/REASONING.md` has the rules. |
@@ -71,17 +73,37 @@ Their author knew the code that writes these files, so these two are less indepe
 | reads | Simulated reads (40x, 0.5% error). They do not support 10 errors that we planted in assembly A, and they support 40 true differences. An error inside a repeat is not called supported. Swapped reads and reads of another genome give a warning. |
 | refused / accepted | Bad files give one clear ERROR line. Strange but correct files give the right result. |
 
+## What known_answers.py checks
+
+A test that passes proves little if it would also pass with a mistake in the engine. So we put 81 realistic mistakes
+into copies of the engine, one in each copy. Many of them were noticed by no test, or only by the frozen checksums of
+`same_result.py`. A checksum cannot say what is wrong, and `same_result.py --write` would accept the mistake.
+`known_answers.py` notices 80 of the 81 copies. The last one gives the same result as the right engine, because the
+changed line only counts something that is equal in both cases.
+
+| Part | What a PASS proves |
+|---|---|
+| words | Different, repeated and shared 21-mers, Jaccard, Mash distance, containment, GC content (also with N) and tetranucleotides are the same as in a second calculation. |
+| same sequence, N50, ANI, mode | Turned, reversed and reordered genomes are the same circle, one SNP is not. N is no match and no difference. 4% to 35% changed bases give the right mode, also `caution`. |
+| warnings | Nine warnings are there if they must be, and a file just inside the limit has none. The other warnings are in other tests: this file also looks if any warning of the engine is in no test. |
+| positions | SNP, INS and DEL on both strands have the right place in both genomes: in `variants.tsv`, in the VCF file, in the windows and in the data of the HTML report. |
+| flags, blocks, pieces | The limits of `contig_end`, `cluster` and `homopolymer`, inverted and moved blocks to the exact base, and the start point of a circle. |
+| codons and proteins | All 549 single changes of the 61 codons with an amino acid, against genetic code 11 of the NCBI, on both strands. Start codons, stop codons, indels, the smallest gene, identity and coverage. |
+| three genomes | Private SNPs, core, branches and groups of proteins. |
+| reads | Depth, quality value, missing words, places without support, very long reads, two files, Windows line ends, and the reads for each base. |
+| conclusion | Clusters of SNPs, transitions, silent changes, and large pieces: the numbers in the sentences, and the words at the two sides of each limit. |
+
 **What the tests do NOT prove**
 
 - Read evidence on real reads. Our reads are simulated: even depth, only wrong letters, no contamination.
-- The `effect` column (synonymous, missense...). Only the words, and that they fit the length, are tested here.
-  `fixed_numbers.py` has small cases with a known answer.
 - That each reported change is real biology. The tests compare files, not cells.
 - That blocks are the best possible ones. Replay also passes with other correct block borders.
-- The exact values of `ani`, `jaccard`, `sharedKmers`, `kmerDepth`, `seen`, `qv` and the protein results. Only the
-  100% case is tested here. `fixed_numbers.py` tests some of them with small cases, and `docs/VALIDATION.md` compares
-  them with other tools.
-- `caution` mode, and most numbers in the HTML report.
+- That the numbers of real genomes are exact. `known_answers.py` calculates them a second time, but for small random
+  genomes. `docs/VALIDATION.md` compares real genomes with other tools.
+- The identity of proteins with gaps in the alignment. `known_answers.py` only has proteins without gaps.
+- The pictures of the HTML report. `known_answers.py` reads the bases, the differences and the read numbers in its
+  data, not the page.
+- That every possible mistake is noticed. We tried 81, and there are more.
 - Comparison with an independent tool such as MUMmer. That is a separate check: see `docs/VALIDATION.md`.
 - All genomes. The data is *B. subtilis* and *Prochlorococcus* only. The planted changes are random, real evolution is not.
 

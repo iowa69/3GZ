@@ -220,9 +220,88 @@ def judge_form(d, pairs):
     for name, p in pairs.items():
         n = sum(name in r['who'] for r in d['reasons'])
         if n != (0 if p.letters else 1 if p.circle else 8): wrong.append(f'{n} reasons for {name}')
+    wrong += judge_briefs(chain, pairs) + judge_places(d)
     everything = json.dumps(d, ensure_ascii=False)
-    for word in (r'\bproved\b', r'\bproven\b', r'\bcertainly\b', r'\bdefinitely\b', 'same strain', r'\bnan\b', r'\binf\b', r'  ', r'\.\.', r' ,', r'\b1 (?:SNPs|bases|indels|pieces|windows|contigs)\b', r'[^0-9.,]0 SNP\b'):
+    for word in (r'\bproved\b', r'\bproven\b', r'\bcertainly\b', r'\bdefinitely\b', 'same strain', r'\bnan\b', r'\binf\b', r'  ', r'\.\.', r' ,', r'\b1 (?:SNPs|bases|indels|pieces|windows|contigs)\b', r'[^0-9.,]0 SNP\b', 'Each pair'):
         if m := re.search(word, everything): wrong.append(f'the texts contain "{m[0]}": ...{everything[max(0, m.start() - 80):m.end() + 40]}')
+    return wrong
+
+# ---------------------------------------------------------------- the short answers ("brief"), and when each one is true
+
+NUMBER = r'\d+(?:,\d{3})*(?:\.\d+)?%?'; PARTS = f'{NUMBER}(?: of (?:the |these )?{NUMBER})?'
+def voices(text, pairs):
+    """{pair: [its own lines]}. "A and C, B and C: 3 and 5 SNPs." = 3 SNPs for A and C, and 5 SNPs for B and C. A line without names is true for all pairs."""
+    out = {k: [] for k in pairs}
+    for line in filter(None, text.split('\n')):
+        m = re.match(r'([ABC] and [ABC](?:, [ABC] and [ABC])*): (.*)', line)
+        names, words = ([n.replace(' and ', '') for n in m[1].split(', ')], m[2]) if m else (list(pairs), line)
+        listed = re.compile(f'{PARTS}(?:, {PARTS}){{{len(names) - 2}}} and {PARTS}') if m and len(names) > 1 else None        # one number for each pair
+        for i, name in enumerate(names): out[name].append(listed.sub(lambda x: re.findall(PARTS, x[0])[i], words) if listed else words)
+    return out
+
+opened = lambda p: not p.equal and not p.far and p.mode != 'proteins' and p.ani is not None                 # single bases can be compared
+same_order = lambda p: opened(p) and not (p.partly or p.inside or p.repeated)
+CLOSED = [('No difference', lambda p: p.equal), ('Not counted, because some pieces have several copies', lambda p: p.repeated and not opened(p)), ('Not counted, because no region aligns', lambda p: p.far and p.high == 0),
+          ('Not counted, because the identity is too low', lambda p: p.far and p.high >= .15), ('Not counted, because too little aligns', lambda p: p.far and p.high < .15)]
+BRIEFS = {   # step: [(the words, true for this pair?)]. N = a number
+    'size': [(r'(?:(?:Both|All) have N bases|About N (?:million )?bases each|N to N (?:million )?bases), (?:and the same|with nearly the same|with different) GC content', lambda p: True)],
+    'kmers': [('They share all words of 21 bases', lambda p: min(p.contain) >= 1), ('They share nearly all words of 21 bases', lambda p: .9 <= min(p.contain) < 1),
+              ('Nearly all words of [ABC] are also in [ABC], but not the other way round', lambda p: min(p.contain) < .9 <= max(p.contain)), (r'They share (?:about |up to |\d+-)N of the words of 21 bases', lambda p: .05 <= max(p.contain) < .9),
+              ('They share almost no words of 21 bases', lambda p: 0 < max(p.contain) < .05), ('They share no word of 21 bases', lambda p: max(p.contain) < .0001)],
+    'synteny': [('Yes, every base is the same', lambda p: p.letters), ('Yes, the sequence is the same. Only the files are written differently', lambda p: p.circle and not p.letters), ('Not clear, because some pieces have several copies', lambda p: p.repeated),
+                ('No region aligns', lambda p: p.far and p.high == 0), ('No, only a small part aligns', lambda p: p.far and p.high < .15), ('The aligned parts are too different to say', lambda p: p.far and p.high >= .15),
+                ('Genome [ABC] matches a part of genome [ABC]', lambda p: p.inside), ('Only in part. Less than 60% of genome [ABC] aligns', lambda p: p.partly), ('Mostly. N blocks? (?:is|are) inverted or in another place(?:, N of them below 50 bases)?', same_order),
+                ('Yes, inside each contig', same_order), ('Yes, all blocks have the same order and direction', same_order), ('Yes, all aligned bases are in one block', same_order)],
+    'landscape': [*CLOSED, ('No aligned base is different', lambda p: opened(p) and round(1000 * p.low * (100 - p.ani)) == 0),          # part 1 has genomes of 100,000 bases
+                  (r'N SNPs? \(ANI N\). (?:Too few to see a pattern|Some are in clusters|They are not clustered)', lambda p: opened(p) and p.ani < 100)],
+    'events': [*CLOSED, ('None. Every base has a partner in the same order', lambda p: opened(p) and p.low == 1), ('None of 50 bases or more', opened), ('None that is certain. The assembly has gaps', opened),
+               ('N (?:extra piece|replaced piece|turned or moved block)s?(?:(?:, | and )N (?:replaced piece|turned or moved block)s?){0,2}', opened)],
+    'letters': [*CLOSED, ('No SNP and no small indel', opened), ('(?:Most SNPs are transitions. )?(?:(?:N|Less than N) of all changes are in difficult places|No change is in a difficult place)', opened),
+                ('(?:N SNPs?|N small indels?|N SNPs? and N small indels?). (?:None is in a difficult place|It is in a difficult place|N is in a difficult place|(?:All|N) are in difficult places)', opened)],
+    'proteins': [('No protein is different', lambda p: p.equal), ('No pair of matching proteins was found', lambda p: not p.aai), (r'Only (?:N|less than N) of the proteins have a partner \(AAI N\)', lambda p: not opened(p) and p.share < .25 and p.aai),
+                 ('The AAI of the matching proteins is N', lambda p: not opened(p) and p.share >= .25 and p.aai),
+                 ('AAI N. (?:No SNP or indel is in a predicted gene|(?:Most SNPs in genes are synonymous. )?(?:No gene is broken|One gene may be broken|Some genes may be broken))', lambda p: opened(p) and p.aai)],
+    'reads': [('There is no difference to test', lambda p: p.equal), ('The reads have no difference to test', lambda p: True), ('These two genomes have no reads', opened), ('The reads cannot decide', opened),
+              ('At N places? they do not. (?:This is probably an error|These are probably errors) in an assembly', opened), ('Yes, but they cannot decide every place', opened), ('Yes, at every difference', opened)],
+    'three': [('Not counted, because not all three pairs align', lambda p: True), ('None. The shared part is the same in all three genomes', lambda p: True),
+              ('None. No genome has more than half of the N positions?', lambda p: True), ('Genome [ABC]. It alone is different at N of N positions?', lambda p: True)]}
+BRIEFS = {step: [(re.compile(re.sub(r'\bN\b', lambda _: NUMBER, words)), true) for words, true in [*rules, ('No difference. The sequences are the same', lambda p: p.equal)]] for step, rules in BRIEFS.items()}
+ADDED = {'size', 'kmers', 'events', 'reads'}                                # here the numbers are rounded, or they are sums. counts() and tests/fixed_report.py test them
+def judge_briefs(chain, pairs):
+    """Every step but the last has a short answer and one short question. The answer is true for each pair, and it has no source and no new number."""
+    wrong = []
+    for s in chain:
+        if s['id'] == 'answer':
+            if 'brief' in s or 'openBrief' in s: wrong.append('the step "answer" has a short answer')
+            continue
+        brief, question = s.get('brief') or '', s.get('openBrief') or ''
+        if not question.endswith('?') or len(question) > 90 or '\n' in question or question.count('?') != 1: wrong.append(f'{s["id"]}: not one short question: "{question}"')
+        if 'et al.' in brief + question: wrong.append(f'{s["id"]}: a source in the short answer: {brief}')
+        own = voices(brief, pairs)
+        if any(len(words) != 1 for words in own.values()): wrong.append(f'{s["id"]}: not one short answer for each pair: "{brief}"'); continue
+        for name, p in pairs.items():
+            words = own[name][0]; found = [true(p) for form, true in BRIEFS[s['id']] if form.fullmatch(words.removesuffix('.'))]
+            if len(words) > 75 or not words.endswith('.'): wrong.append(f'{s["id"]}, {name}: the short answer is too long, or no sentence: "{words}"')
+            if not found: wrong.append(f'{s["id"]}, {name}: unknown short answer "{words}"')
+            elif not any(found): wrong.append(f'{s["id"]}: not true for {name}: "{words}"')
+            seen = set().union({'21', '60'}, *(numbers(x['text']) for x in s['seen'] if x['who'] in (name, 'ABC')))
+            new = numbers(re.sub(r'(?:L|l)ess than [\d.]+%|[\d.]+% of all changes|Only \d+%', '', words)) - seen
+            if s['id'] not in ADDED and new: wrong.append(f'{s["id"]}, {name}: the short answer has new numbers {sorted(new)}: "{words}"')
+    return wrong
+
+# ---------------------------------------------------------------- the graph or table that shows a fact ("see")
+
+SEE = {'tab-calls', 'tab-landscape', 'fig-density', 'fig-zones', 'fig-effects', 'fig-proteins', 'tab-kmers', 'fig-dotplot', 'tab-partners', 'fig-map', 'events', 'tab-events', 'fig-sizes', 'fig-ledger', 'fig-evidence', 'tab-reads', 'tab-contigdepth'}
+def judge_places(d):
+    wrong, reads = [], any(s['id'] == 'reads' for s in d['chain'])
+    for r in d['reasons']:
+        for key in ('supports', 'against', 'missing'):
+            see = r['see'][key]
+            if len(see) != len(r[key]): wrong.append(f'{r["id"]}: {len(see)} places for {len(r[key])} facts in "{key}"')
+            for fact, place in zip(r[key], see):
+                if place is None and key != 'missing': wrong.append(f'{r["id"]}: no graph or table for the fact: {fact}')
+                if place is not None and place not in SEE: wrong.append(f'{r["id"]}: unknown place "{place}"')
+                if place in ('fig-evidence', 'tab-reads', 'tab-contigdepth') and not reads: wrong.append(f'{r["id"]}: a graph of reads without reads: {fact}')
     return wrong
 
 # ---------------------------------------------------------------- part 1: all combinations
@@ -253,7 +332,7 @@ def table(folder):
     def build(source):
         out = os.path.join(folder, os.path.basename(source) + '.o'); p = subprocess.run([compiler, '-std=c++20', '-O1', '-c', os.path.join(ROOT, source), '-o', out], capture_output=True, text=True); return out, p.stderr if p.returncode else ''
     with ThreadPoolExecutor(3) as pool: objects = list(pool.map(build, ('tests/reasoning_table.cpp', 'engine/conclusion.cpp', 'engine/core.cpp')))
-    errors = [e for _, e in objects if e] or [p.stderr for p in [subprocess.run([compiler, *(o for o, _ in objects), '-o', program, '-pthread'], capture_output=True, text=True)] if p.returncode]
+    errors = [e for _, e in objects if e] or [p.stderr for p in [subprocess.run([compiler, *(o for o, _ in objects), '-o', program, '-pthread', *(['-static'] if os.name == 'nt' else [])], capture_output=True, text=True)] if p.returncode]
     if errors: check('the program for part 1 can be compiled', errors); return
     single = {**EXAMPLES, **NEAR}
     sets = {'two genomes: every class': [(n,) for n in single], 'three genomes: all 12 x 12 x 12 combinations of the classes': list(itertools.product(EXAMPLES, repeat=3)),
@@ -262,13 +341,15 @@ def table(folder):
     sets['two genomes: random numbers, many close to a limit'] = [[anything()] for _ in range(2500)]
     sets['three genomes: random numbers, many close to a limit'] = [[anything() for _ in range(3)] for _ in range(3500)]
     line = lambda case: ' '.join(str(v) for l, c, copies, mode, ani, af, contain, aai, share in case for v in (l, c, copies, mode, repr(ani), *map(repr, (*af, *contain, aai, share))))
-    def ask(cases): return subprocess.run([program], input='\n'.join(map(line, cases)) + '\n', capture_output=True, text=True).stdout.splitlines()
+    def ask(cases):
+        p = subprocess.run([program], input='\n'.join(map(line, cases)) + '\n', capture_output=True, text=True)
+        return p.stdout.splitlines(), f'exit code {p.returncode} {p.stderr[-300:]}'
     for name, cases in sets.items():
         parts = [cases[i::4] for i in range(4)]
         with ThreadPoolExecutor(4) as pool: answers = list(pool.map(ask, parts))
         wrong = []
-        for part, texts in zip(parts, answers):
-            if len(part) != len(texts): wrong.append(f'the program stopped after {len(texts)} of {len(part)} cases'); continue
+        for part, (texts, end) in zip(parts, answers):
+            if len(part) != len(texts): wrong.append(f'the program stopped after {len(texts)} of {len(part)} cases, {end}'); continue
             for case, text in zip(part, texts):
                 pairs = {n: Pair(n, *c) for n, c in zip(('AB', 'AC', 'BC'), case)}; d = json.loads(text)
                 wrong += [f'{w}   [{", ".join(p.code() for p in pairs.values())}]' for w in judge(d, pairs)]
@@ -306,7 +387,7 @@ def snps(s, count, start=0, end=None):
 def put(s, piece, *places):
     for p in sorted(places, reverse=True): s = s[:p] + piece + s[p:]
     return s
-X = genes(120000); IS = genes(1300)
+X = genes(120000); IS = genes(1300); PIECE = genes(10000)
 def silent(s, count):
     """Changes that keep the amino acid (third base, T-C and A-G in codons where both are the same amino acid), and a few others."""
     pairs = re.compile('(?=(?:[CG][TCG]|[AT]C|G[TCG]|C[TCG])[ACGT])'); places = [m.start() + 2 for m in pairs.finditer(s)]; s = list(s)
@@ -334,6 +415,13 @@ CASES = {   # name: genomes, each a list of contigs
     'a mobile element': [[put(X, IS, 5000)], [put(snps(X, 300), IS, 5000, 30000, 60000, 90000)]],
     'recombination': [[X], [recombined()]],
     'an inversion': [[X], [X[:40000] + turn(X[40000:60000]) + X[60000:]]],
+    # Runs of 10 or more N are assembly gaps. At such a place, nobody knows if a piece is missing
+    'gaps of two sizes': [[X[:40000] + 'N' * 300 + X[40500:]], [X[:40000] + 'N' * 1000 + X[40500:]]],
+    'a short gap for a long piece': [[X], [X[:40000] + 'N' * 100 + X[41800:]]],
+    'a long gap for a short piece': [[X[:40000] + 'N' * 2000 + X[41800:]], [turn(X)]],
+    'a scaffold and its contigs': [[X[:40000] + 'N' * 500 + X[43000:]], [X[:40000], X[40000:]]],
+    'a large piece with a small gap': [[X], [X[:40000] + PIECE[:5000] + 'N' * 100 + PIECE[5000:] + X[40000:]]],
+    'a deletion and five unknown letters': [[X], [X[:40000] + 'N' * 5 + X[40065:]]],
     'three: all the same': [[X], [X], [X]],
     'three: two the same, one unrelated': [[X], [X], [dna(100000)]],
     'three: all unrelated': [[X], [dna(100000)], [dna(110000)]],
@@ -376,6 +464,17 @@ def counts(d):
         events = [d['summary'].get((f'pair {name}', kind), '-') for kind in (f'only_{name[0]}', f'only_{name[1]}', 'divergent', 'inverted', 'moved')]
         told = re.search(r'(no|[\d,]+) structural difference', d['conclusion']['pairs'][name]['words'])
         if told and told[1].replace('no', '0').replace(',', '') != str(sum(map(int, events))): wrong.append(f'{name}: {told[0]}, but the summary has {events}')
+    step = {s['id']: s for s in d['conclusion']['chain']}; brief = {id: voices(s.get('brief', ''), d['pairs']) for id, s in step.items()}
+    lengths = [g['length'] for g in d['genomes']]; first = [float(n.replace(',', '')) * (1e6 if 'million' in step['size']['brief'] else 1) for n in re.findall(NUMBER, step['size']['brief'])]
+    if abs(first[0] - min(lengths)) > 5000 or abs(first[-1] - max(lengths)) > 5000: wrong.append('level 1: ' + step['size']['brief'])
+    for name, p in d['pairs'].items():
+        words, parts = brief['kmers'][name][0], [100 * min(p['containA'], p['containB']), 100 * max(p['containA'], p['containB'])]
+        if m := re.fullmatch(r'They share (about |up to |(\d+)-)(\d+)% of the words of 21 bases.', words):
+            if abs(int(m[3]) - parts[1]) > .5001 or abs(int(m[2] or (0 if m[1] == 'up to ' else m[3])) - parts[0]) > .5001: wrong.append(f'{name}, level 2: {words} {parts}')
+        rows = {k: int(d['summary'].get((f'pair {name}', k), '0').replace('-', '0')) for k in (f'only_{name[0]}', f'only_{name[1]}', 'divergent', 'inverted', 'moved')}; a, b, facing, inverted, moved = rows.values()
+        want = {'extra': a + b, 'replaced': facing, 'turned': inverted + moved}; words = brief['events'][name][0]
+        if p['mode'] != 'proteins' and {k: int(m[1].replace(',', '')) if (m := re.search(rf'({NUMBER}) {k}', words)) else 0 for k in want} != want: wrong.append(f'{name}, level 5: {words} {rows}')
+        if p.get('reads') and (m := re.match('At (\\d+) place', brief['reads'][name][0])) and int(m[1]) != sum(j['contradicted'] for j in p['reads'].values()): wrong.append(f'{name}, reads: {m[0]} {p["reads"]}')
     t = d.get('three')
     if t and not all(p['sameLetters'] or p['sameCircle'] for p in d['pairs'].values()) and not all(f'{t[k]:,}' in text['three'] for k in ('core', 'oddA', 'oddB', 'oddC') if t['core']): wrong.append('the numbers of the three genomes are not in the step "three"')
     return wrong
@@ -394,6 +493,7 @@ def show(d):
 ALMOST = 'Genomes A and B are almost identical'
 PART = ' where they align, but a part of the sequence has no partner.'
 STRAINS = 'Genomes A and B are different strains of the same species.'
+GAPS = {'plasmid_phage': 'unlikely', 'mobile_element': 'unlikely', 'repeat_copies': 'unlikely', 'assembly_error': 'possible', 'mutation': 'unlikely'}
 # name: the headline, and reasons with their status. We planted the changes, so we know the right answer
 EXPECTED = {
     'itself': ('Genomes A and B are identical.', {}),
@@ -418,6 +518,9 @@ EXPECTED = {
     'a mobile element': (STRAINS, {'mobile_element': 'supported', 'repeat_copies': 'supported', 'plasmid_phage': 'unlikely'}),
     'recombination': (STRAINS, {'recombination': 'supported', 'mutation': 'possible'}),
     'an inversion': (ALMOST + '.', {'mutation': 'unlikely'}),
+    **{name: (ALMOST + (PART if size > 1200 else '.'), GAPS) for name, size in (('gaps of two sizes', 700), ('a short gap for a long piece', 1700), ('a long gap for a short piece', 200), ('a scaffold and its contigs', 2500))},     # more than 1% has no partner
+    'a large piece with a small gap': (ALMOST + PART, {'plasmid_phage': 'possible', 'assembly_error': 'possible'}),
+    'a deletion and five unknown letters': (ALMOST + '.', {'assembly_error': 'possible', 'mobile_element': 'unlikely'}),
     'three: all the same': ('The three genomes are identical.', {}),
     'three: two the same, one unrelated': ('Genomes A and B are identical. Genome C is too different from both to compare base by base.', {}),
     'three: all unrelated': ('The three genomes are too different to compare base by base.', {}),
@@ -435,7 +538,7 @@ def more_facts(name, c):
     def must(id, key, text, there=True):
         if (text in step[id][key]) != there: wrong.append(f'{id}, "{key}": {"without" if there else "with"} "{text}": {step[id][key]}')
     if name == 'three: C is the distant one':
-        must('three', 'means', 'Genome C is the odd one out'); must('three', 'means', 'where only C is different, we cannot say if C changed'); must('three', 'means', 'If C separated first')
+        must('three', 'means', 'Genome C is the odd one out'); must('three', 'means', 'Where only C is different, we cannot say if C changed'); must('three', 'means', 'If C separated first')
     if name.startswith('three: above'): must('three', 'means', 'we cannot say in which genome a base changed'); must('three', 'means', 'separated first', False)
     if 'reads' in name: must('proteins', 'open', 'no reads were given', False); must('reads', 'means', 'A systematic error is still possible')
     elif 'reads' in step: wrong.append('a step about reads without reads')
@@ -446,6 +549,15 @@ def more_facts(name, c):
         must('events', 'means', 'at the end of a contig')
         for text in (c['sentences'][0], c['pairs']['AB']['words']):
             if 'The files are not identical, because 1 base of genome B has no partner.' not in text: wrong.append('no SNP and no indel, but the text does not say why the files are not identical: ' + text)
+    gaps = {'gaps of two sizes': ('B', 700), 'a short gap for a long piece': ('A', 1700), 'a long gap for a short piece': ('A', 200), 'a scaffold and its contigs': ('B', 2500)}
+    if name in gaps:
+        genome, size = gaps[name]
+        if step['events']['brief'] != 'None that is certain. The assembly has gaps.': wrong.append('level 5: ' + step['events']['brief'])
+        must('events', 'means', 'At a gap in an assembly, nobody can see if a piece is really extra or missing.'); must('events', 'means', 'was gained, lost or moved')
+        for text in (c['sentences'][0], c['pairs']['AB']['words']):
+            if 'no structural differences' not in text or not re.search(f'{size:,} bases of genome {genome} are at a gap in an assembly', text): wrong.append(f'the gap of {size} bases of {genome} is not in the text: {text}')
+        if not any('of the assembly' in u['text'] for u in c['unsure']): wrong.append('the gap is not in "unsure"')
+    elif name in ('a large piece with a small gap', 'a deletion and five unknown letters') and '1 structural difference' not in c['pairs']['AB']['words']: wrong.append('one structural difference is expected: ' + c['pairs']['AB']['words'])
     if name == 'a contig two times': must('proteins', 'because', 'too different', False)
     if name in ('one inside the other', 'half in common', 'a contig two times', 'unrelated'):
         for text in (c['headline'], *c['sentences'], *(p['words'] for p in c['pairs'].values())):

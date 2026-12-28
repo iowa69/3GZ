@@ -4,7 +4,9 @@
 // stop codon, at least 100 amino acids. The start position is uncertain, and small genes are missed.
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <numeric>
+#include <span>
 #include <string_view>
 #include <unordered_map>
 
@@ -49,16 +51,79 @@ constexpr auto SCORE = [] {                              // for all letters: -1 
 
 constexpr int NEW_GAP = S::protGapOpen + S::protGapExtend, LONGER_GAP = S::protGapExtend;
 
+// The most that a letter can add to a score: opposite the same letter. An unknown letter adds nothing.
+constexpr auto FULL = [] {
+  std::array<int, LETTERS> full{};
+  for (std::size_t a = 0; a < KNOWN; a++) full[a] = BLOSUM62[a][a];
+  return full;
+}();
+// What a score loses at least if this letter has another partner or none: from 1 (I and V) to 10 (C). This is less than the cost of a gap.
+constexpr auto LOSS = [] {
+  std::array<int, KNOWN> loss{};
+  for (std::size_t a = 0; a < KNOWN; a++) {
+    int second = -1;                                     // opposite an unknown letter
+    for (std::size_t b = 0; b < KNOWN; b++) if (b != a) second = std::max(second, int(BLOSUM62[a][b]));
+    loss[a] = std::min(FULL[a], FULL[a] - second);
+  }
+  return loss;
+}();
+static_assert(std::all_of(LOSS.begin(), LOSS.end(), [](int loss) { return loss >= 1 && loss <= NEW_GAP; }));
+
 inline u8 codonAt(const u8* s) { return s[0] < 4 && s[1] < 4 && s[2] < 4 ? CODON[std::size_t(s[0] << 4 | s[1] << 2 | s[2])] : AA_UNKNOWN; }
 
 // ---------------------------------------------------------------- words of 4 amino acids
 
 constexpr u32 WORDS = 20 * 20 * 20 * 20;                 // number of different words
+constexpr u32 NO_WORD = WORDS;                           // it has an unknown letter
+
+}  // namespace
+
+// The words of all predicted proteins of one genome. The comparisons with the other genomes use the same lists.
+struct ProteinWords {
+  struct Entries { u32 from, to; };                      // the entries of one word
+  std::vector<std::size_t> first;                        // the words of protein t are word[first[t]] to word[first[t + 1] - 1], one for each place
+  std::vector<u32> word;
+  std::vector<Entries> range;                             // [word]
+  std::vector<u32> protein, place;                       // an entry: this protein has the word, here for the first time
+
+  explicit ProteinWords(const std::vector<Orf>& orfs) : first(1), range(WORDS + 1) {
+    std::size_t size = 0;
+    for (const Orf& orf : orfs) first.push_back(size += std::max<std::size_t>(orf.protein.size(), 3) - 3);
+    word.reserve(size + AHEAD);
+    for (const Orf& orf : orfs) {
+      u32 w = 0;
+      int known = 0;
+      for (std::size_t i = 0; i < orf.protein.size(); i++) {
+        if (orf.protein[i] < KNOWN) { w = (w * 20 + orf.protein[i]) % WORDS; known++; } else known = 0;
+        if (i >= 3) { word.push_back(known >= 4 ? w : NO_WORD); range[word.back()].to++; }
+      }
+    }
+    u32 sum = 0;                                         // a counting sort; range[w].to is the next free entry of word w
+    for (Entries& r : range) { r.from = sum; sum += r.to; r.to = r.from; }
+    protein.resize(sum); place.resize(sum);
+    word.resize(size + AHEAD, NO_WORD);                  // so that we can look ahead
+    for (std::size_t t = 0; t < orfs.size(); t++)
+      for (std::size_t i = first[t]; i < first[t + 1]; i++) {
+        const u32 soon = range[word[i + AHEAD]].to;
+        prefetch(protein.data() + soon); prefetch(place.data() + soon);
+        Entries& r = range[word[i]];
+        if (word[i] != NO_WORD && (r.to == r.from || protein[r.to - 1] != t)) { protein[r.to] = u32(t); place[r.to++] = u32(i - first[t]); }
+      }
+  }
+  std::span<const u32> of(int t) const { return std::span(word).subspan(first[std::size_t(t)], first[std::size_t(t) + 1] - first[std::size_t(t)]); }
+
+ private:
+  static constexpr std::size_t AHEAD = 16;
+};
+
+namespace {
+// ---------------------------------------------------------------- the diagonal with most shared words
+
 using WordList = std::vector<u64>;                       // word << 32 | position, sorted
 constexpr u32 wordOf(u64 entry) { return u32(entry >> 32); }
 
-// All words of a protein. Words with an unknown letter are left out.
-WordList wordsOf(const Protein& p) {
+// All words of a protein, sorted. Words with an unknown letter are left out.
+WordList sortedWords(const Protein& p) {
   WordList out, sorted;
   out.reserve(p.size());
   u32 word = 0;
@@ -78,27 +143,6 @@ WordList wordsOf(const Protein& p) {
   }
   return out;
 }
-
-// For each word: which proteins have it, and where for the first time? One list for all words, made with a counting sort.
-struct WordIndex {
-  struct Entry { u32 protein, place; };
-  std::vector<u32> start = std::vector<u32>(WORDS + 1);
-  std::vector<Entry> entries;
-  explicit WordIndex(const std::vector<WordList>& lists) {
-    const auto eachWord = [&](const auto& visit) {
-      for (std::size_t t = 0; t < lists.size(); t++)
-        for (std::size_t i = 0; i < lists[t].size(); i++)
-          if (i == 0 || wordOf(lists[t][i]) != wordOf(lists[t][i - 1])) visit(wordOf(lists[t][i]), Entry{u32(t), u32(lists[t][i])});
-    };
-    eachWord([&](u32 word, Entry) { start[word + 1]++; });
-    std::partial_sum(start.begin(), start.end(), start.begin());
-    entries.resize(start.back());
-    std::vector<u32> next(start.begin(), start.end() - 1);
-    eachWord([&](u32 word, Entry entry) { entries[next[word]++] = entry; });
-  }
-};
-
-// ---------------------------------------------------------------- the diagonal with most shared words
 
 // Number theoretic transform: a Fourier transform with whole numbers modulo a prime, so it has no rounding errors.
 constexpr u64 PRIME = 469762049;                         // 7 * 2^26 + 1, with the primitive root 3
@@ -211,9 +255,9 @@ Aligned bandAlignment(const Protein& x, const Protein& y, int shift, const Run& 
   T inside[LANES], bias[LANES];                          // inside = all bits set for a cell of the band
   for (int k = 0; k < LANES; k++) { inside[k] = T(k < WIDTH ? -1 : 0); bias[k] = T(k * LONGER_GAP); }
   // Best score of each cell: H = in total, E = if it ends with a gap in x, F = if it ends with a gap in y.
-  T rowH[LANES + 2] = {}, rowE[LANES + 2] = {}, F[LANES + 1] = {}, pair[LANES], step[LANES], listA[3 * LANES] = {}, listB[3 * LANES] = {};
+  T rowH[LANES + 2] = {}, rowE[LANES + 2] = {}, F[LANES + 1] = {}, pair[LANES], step[LANES], best[LANES], list[4 * LANES] = {};
   T *const H = rowH + 1, *const E = rowE + 1;            // H[-1], E[-1] and H[LANES] stay 0
-  T *const best = listA + 2 * LANES, *const next = listB + 2 * LANES;
+  T* const next = list + 3 * LANES;
   Aligned out;
   int bestI = -1, bestJ = -1;
   for (int i = std::max(0, -shift - BAND), end = std::min(n, m - shift + BAND); i < end; i++) {   // rows with a cell inside the table
@@ -228,15 +272,16 @@ Aligned bandAlignment(const Protein& x, const Protein& y, int shift, const Run& 
       top = max(top, H[k]);
       if constexpr (!ONLY_SCORE) step[k] = longer > opened ? T(LONGER_Y) : T(0);
     }
-    // Gaps in x depend on all cells before them in the row. best[k] becomes the highest H + bias of the cells up to k:
-    // first of 1 cell, then of 2, 4, 8 ... cells. We can stop when a longer gap would cost more than the best score.
-    for (int k = 0; k < LANES; k++) best[k] = T(H[k] + bias[k]);
-    for (int s = 1; s < LANES && s < top - NEW_GAP; s *= 4) {
-      for (int k = 0; k < LANES; k++) next[k] = max(best[k], best[k - s]);
-      for (int k = 0; k < LANES; k++) best[k] = max(next[k], next[k - 2 * s]);
+    // Gaps in x depend on all cells before them in the row. best[k] becomes the highest H + bias of the cells before k:
+    // first of 4 cells, then of 16 and 64. We can stop when a longer gap would cost more than the best score.
+    for (int k = 0; k < LANES; k++) next[k] = T(H[k] + bias[k]);
+    for (int k = 0; k < LANES; k++) best[k] = max(max(next[k - 1], next[k - 2]), max(next[k - 3], next[k - 4]));
+    for (int s = 4; s < LANES && s < top - NEW_GAP; s *= 4) {
+      std::copy_n(best, LANES, next);
+      for (int k = 0; k < LANES; k++) best[k] = max(max(next[k], next[k - s]), max(next[k - 2 * s], next[k - 3 * s]));
     }
     for (int k = 0; k < LANES; k++) {
-      E[k] = T(best[k - 1] - bias[k] + (LONGER_GAP - NEW_GAP));
+      E[k] = T(best[k] - bias[k] + (LONGER_GAP - NEW_GAP));
       H[k] = T(max(H[k], E[k]) & inside[k]);
     }
     if constexpr (!ONLY_SCORE) {
@@ -276,86 +321,348 @@ Aligned align(const Protein& x, const Protein& y, int shift, const Run& run) {
   return small ? bandAlignment<std::int16_t, ONLY_SCORE>(x, y, shift, run) : bandAlignment<int, ONLY_SCORE>(x, y, shift, run);
 }
 
-// ---------------------------------------------------------------- best hits
+// ---------------------------------------------------------------- the best piece on one diagonal, without gaps
 
-struct ProteinSet {
-  const std::vector<Orf>& orfs;
-  std::vector<WordList> words;
-  std::vector<int> twin;                                 // a protein of the other set with exactly the same letters, or -1
+struct Straight { int score = 0, from = 0, to = 0; };    // [from, to) on x; to is the first place with the best score
+Straight bestStraight(const Protein& x, const Protein& y, int shift) {
+  Straight out;
+  const int first = std::max(0, -shift), last = std::min(int(x.size()), int(y.size()) - shift);
+  for (int i = first, from = first, sum = 0; i < last; i++) {
+    sum += SCORE[x[std::size_t(i)]][y[std::size_t(i + shift)]];
+    if (sum <= 0) { sum = 0; from = i + 1; }
+    else if (sum > out.score) out = {sum, from, i + 1};
+  }
+  return out;
+}
+
+// True only if every alignment that leaves this diagonal has a lower score than `score`, the best one on the diagonal. Then the table of the
+// alignment is not needed. others = shared words on the other diagonals of the band.
+//
+// A part of x that leaves the diagonal must win there more than it loses. It wins at most the loss of this part on the diagonal, sum L(i), where
+// L(i) = highest score of letter i - its score on the diagonal. It loses a gap (12). And it loses its words: r letters begin r - 3 words, and at most
+// `others` of them are equal on another diagonal. A changed letter breaks at most 4 words and costs 1 or more; a further gap breaks 3 and costs 12.
+// So the part can only win if 4 * sum L >= 4 * 12 + (r - 3 - others) - 3. An alignment that never touches the diagonal may have no gap at all: then
+// it needs score <= highest score of x - (length of x - 3 - others) / 4.
+bool straightIsBest(const Protein& x, const Protein& y, int shift, int score, int others) {
+  const int n = int(x.size()), m = int(y.size());
+  int full = 0, unknown = 0, run = 0, highest = 0;
+  for (int i = 0; i < n; i++) {
+    const u8 letter = x[std::size_t(i)];
+    const int j = i + shift, loss = j >= 0 && j < m ? FULL[letter] - SCORE[letter][y[std::size_t(j)]] : FULL[letter];
+    full += FULL[letter];
+    unknown += letter >= KNOWN;
+    run = std::max(run, 0) + 4 * loss - 1;
+    highest = std::max(highest, run);
+  }
+  others += 5 * unknown;                                 // an unknown letter is in 4 words, and it can lose nothing
+  return highest < 4 * NEW_GAP - 6 - others && 4 * (full - score) < n - 3 - others;
+}
+
+// ---------------------------------------------------------------- the best hit of one protein
+
+struct Hit { int protein = -1, shift = 0, others = 0; };   // protein of the other genome; shift = place in the second genome - place in the first one; others: see straightIsBest
+
+// Compares protein x with proteins y of the other genome. Each thread has its own object and uses the memory again for its next protein.
+class Search {
+ public:
+  Search() : has(WORDS / 64 + 1) {}
+
+  // second = x belongs to the second genome of the pair
+  Hit bestHit(const std::vector<Orf>& own, const ProteinWords& ownWords, int protein, const std::vector<Orf>& all, const ProteinWords& allWords, bool second, Run& run) {
+    proteins = &all; words = &allWords; isSecond = second;
+    load(own[std::size_t(protein)].protein, ownWords.of(protein));
+    Hit hit = clearHit(run);
+    if (hit.protein >= 0) return hit;
+    findCandidates();
+    if (list.size() == 1) return relate(list[0], run);
+    int highest = 0;                                     // a list of one protein needs no score: two proteins with a shared word have a score above 0
+    for (const int t : list) {                           // if scores are equal, the first one of the list
+      const Hit next = relate(t, run);
+      const int score = scoreOf(next, highest, run);
+      if (score > highest) { highest = score; hit = next; }
+    }
+    return hit;
+  }
+
+ private:
+  struct Own { u32 word; int place; ProteinWords::Entries range; int count() const { return int(range.to - range.from); } };   // a different word of x, where for the first time, and its entries in the other genome
+  static constexpr int STRIP = S::protBand;
+
+  const Protein& letters(int t) const { return (*proteins)[std::size_t(t)].protein; }
+
+  void load(const Protein& protein, std::span<const u32> ofX) {
+    for (const Own& o : own) has[o.word / 64] = 0;
+    own.clear();
+    x = &protein; profile.clear();
+    next.assign(ofX.size(), -1);
+    shift = 32 - std::bit_width(4 * ofX.size() + 60);
+    slots.assign(std::size_t(1) << (32 - shift), {NO_WORD, 0});
+    for (const u32 w : ofX) prefetch(&words->range[w]);
+    for (std::size_t i = 0; i < ofX.size(); i++) {
+      const u32 w = ofX[i];
+      if (w == NO_WORD) continue;
+      Slot& slot = find(w);
+      if (slot.word == w) { next[std::size_t(slot.last)] = int(i); slot.last = int(i); continue; }
+      slot = {w, int(own.size()), int(i)};
+      has[w / 64] |= u64(1) << (w % 64);
+      own.push_back({w, int(i), words->range[w]});
+    }
+    for (const Own& o : own) { prefetch(words->protein.data() + o.range.from); prefetch(words->place.data() + o.range.from); }
+  }
+
+  // The words of x are in a small table, with at least three quarters of its slots free.
+  struct Slot { u32 word; int own, last = 0; };          // own = index in the list of different words; last = its last place in x
+  Slot& find(u32 w) {
+    std::size_t at = w * 2654435769u >> shift;
+    while (slots[at].word != w && slots[at].word != NO_WORD) at = (at + 1) & (slots.size() - 1);
+    return slots[at];
+  }
+
+  // The diagonal with most shared words. If two are equal, the lower shift.
+  Hit relate(int t, Run& run) {
+    const std::span<const u32> ofY = words->of(t);
+    const std::size_t n = x->size();
+    votes.assign(n + letters(t).size(), 0);
+    near.assign(votes.size() / STRIP + 2, 0);
+    counted.assign(n, 0);
+    int most = 0;
+    std::size_t best = 0, pairs = 0;
+    for (std::size_t j = 0; j < ofY.size(); j++) {
+      const u32 w = ofY[j];
+      if (w == NO_WORD || !(has[w / 64] >> (w % 64) & 1)) continue;
+      const int place = own[std::size_t(find(w).own)].place;
+      if (!counted[std::size_t(place)]) { counted[std::size_t(place)] = 1; near[(j + n - std::size_t(place)) / STRIP]++; }
+      for (int i = place; i >= 0; i = next[std::size_t(i)], pairs++) {
+        const std::size_t at = j + n - std::size_t(i);
+        const int count = ++votes[at];
+        if (count > most || (count == most && (isSecond ? at > best : at < best))) { most = count; best = at; }
+      }
+      if (pairs > 100 * votes.size()) return manyPairs(t, run);
+    }
+    Hit out{t, int(best) - int(n), -most};
+    const std::size_t from = best > std::size_t(S::protBand) ? best - S::protBand : 0, to = std::min(votes.size(), best + S::protBand + 1);
+    out.others = std::accumulate(votes.begin() + std::ptrdiff_t(from), votes.begin() + std::ptrdiff_t(to), out.others);
+    if (isSecond) out.shift = -out.shift;
+    return out;
+  }
+
+  // For long proteins that are one simple repeat.
+  Hit manyPairs(int t, Run& run) const {
+    const Protein &y = letters(t), &first = isSecond ? y : *x, &second = isSecond ? *x : y;
+    return {t, bestDiagonal(sortedWords(first), sortedWords(second), int(first.size()), int(second.size()), run), 1 << 28};
+  }
+
+  // Exact if it is above `needed`. If not, it can be too low.
+  int scoreOf(const Hit& hit, int needed, const Run& run) {
+    const Protein& y = letters(hit.protein);
+    const int low = lowScore(y, isSecond ? hit.shift : -hit.shift, needed, run);
+    return low >= 0 ? low : isSecond ? align<true>(y, *x, hit.shift, run).score : align<true>(*x, y, hit.shift, run).score;
+  }
+
+  // In two genomes of one species, nearly every protein has a partner with a score so high that no other protein can win. To prove this we need only
+  // a few words, not the list of candidates. If there is no proof, the result is empty.
+  //
+  // Take words of x that do not overlap. If protein t does not have one of them, every alignment of x with t changes a letter of this word or has a gap
+  // in it, so it loses at least the smallest LOSS of its letters. So: score of t <= highest score of x - the sum over the words that t does not have.
+  Hit clearHit(Run& run) {
+    if (own.empty()) return {};
+    std::array<std::size_t, 66> bucket{};                // the words with the fewest entries come first
+    const auto bucketOf = [](const Own& o) { return std::size_t(std::min(o.count(), 64)); };
+    for (const Own& o : own) bucket[bucketOf(o) + 1]++;
+    std::partial_sum(bucket.begin(), bucket.end(), bucket.begin());
+    rare.resize(own.size());
+    for (const Own& o : own) rare[bucket[bucketOf(o)]++] = &o;
+
+    won.resize(proteins->size());                        // for each protein: the sum over the words that it has. 0 between two calls
+    touched.clear();
+    used.assign(x->size(), 0);
+    std::size_t at = 0;
+    int sum = 0;
+    const auto addWords = [&](int enough) {
+      for (; at < rare.size() && sum <= enough; at++) {
+        const Own& o = *rare[at];
+        char* const place = used.data() + o.place;
+        if (std::find(place, place + 4, char(1)) != place + 4) continue;
+        std::fill_n(place, 4, char(1));
+        int loss = NEW_GAP;
+        for (int i = o.place; i < o.place + 4; i++) loss = std::min(loss, LOSS[(*x)[std::size_t(i)]]);
+        sum += loss;
+        for (u32 e = o.range.from; e < o.range.to; e++) {
+          const int t = int(words->protein[e]);
+          if (won[std::size_t(t)] == 0) touched.push_back(t);
+          won[std::size_t(t)] += loss;
+        }
+      }
+    };
+    addWords(24);
+    Hit hit;
+    if (!touched.empty()) {
+      const int t = *std::max_element(touched.begin(), touched.end(), [&](int s, int u) { return won[std::size_t(s)] < won[std::size_t(u)]; });
+      const Hit found = relate(t, run);
+      if (isCandidate()) {
+        const int loss = std::accumulate(x->begin(), x->end(), 0, [](int all, u8 letter) { return all + FULL[letter]; }) - bestStraight(*x, letters(t), isSecond ? -found.shift : found.shift).score;
+        const auto noRival = [&] { return sum > loss && std::all_of(touched.begin(), touched.end(), [&](int u) { return u == t || sum - won[std::size_t(u)] > loss; }); };
+        for (int enough = loss + 16; hit.protein < 0; enough *= 2) {
+          addWords(enough);
+          if (noRival()) hit = found; else if (at == rare.size()) break;
+        }
+      }
+    }
+    for (const int t : touched) won[std::size_t(t)] = 0;
+    return hit;
+  }
+
+  // After relate(y): is y certainly in the list of findCandidates? It needs a quarter of the words of the best protein, and at most 19 proteins with
+  // as many words may stand before it. A protein with `most` of the words of x has at least most - (all - q) of any q words. The entries of the q rarest
+  // words tell how many proteins that can be.
+  bool isCandidate() const {
+    int most = 0;
+    for (std::size_t s = 0; s + 1 < near.size(); s++) most = std::max(most, near[s] + near[s + 1]);
+    const int all = int(own.size());
+    if (most < 2 || 4 * most < all) return false;
+    i64 entries = 0;
+    for (int q = 1; q <= all; q++) {
+      entries += rare[std::size_t(q) - 1]->count();
+      if (entries < i64(S::protCandidates + 1) * (most - all + q)) return true;
+    }
+    return false;
+  }
+
+  // The proteins of the other genome that can be the best hit of x. A long protein shares words with every protein by chance, but they lie on many
+  // diagonals. So we count the words in strips of 40 diagonals, and take the best two neighbouring strips: this is the width of the alignment.
+  void findCandidates() {
+    const std::size_t n = x->size(), all = proteins->size();
+    list.clear();
+    shared.assign(all, 0);                               // shared words in all strips: a cheap limit for the best two
+    for (const Own& o : own) for (u32 e = o.range.from; e < o.range.to; e++) shared[words->protein[e]]++;
+    const int top = shared.empty() ? 0 : *std::max_element(shared.begin(), shared.end());
+    if (top < 2) return;                                 // one word can always be chance
+    const auto difference = [&](int t) { return std::abs(int(letters(t).size()) - int(n)); };
+    // First only the proteins with many shared words. Then we know what a protein needs, and count again if we left out one that could have it.
+    int least = 2;
+    while (least < top && std::count_if(shared.begin(), shared.end(), [&](int count) { return count >= least; }) > 256) least++;
+    for (;;) {
+      ranked.assign(1, {0, -1});                         // [0] is for all proteins that we leave out
+      choice.assign(all, 0);
+      std::size_t size = 2;
+      stripsOf.assign(1, 1);
+      for (std::size_t t = 0; t < all; t++) {
+        if (shared[t] < least) continue;
+        choice[t] = int(ranked.size());
+        ranked.push_back({0, int(t)});
+        stripsOf.push_back(size + 1);                    // one empty strip before and behind each protein
+        size += (n + letters(int(t)).size()) / STRIP + 3;
+      }
+      strips.assign(size, 0);
+      for (const Own& o : own)
+        for (u32 e = o.range.from; e < o.range.to; e++) {
+          const int i = choice[words->protein[e]];
+          if (i == 0) continue;
+          int* const strip = &strips[stripsOf[std::size_t(i)] + (words->place[e] + n - std::size_t(o.place)) / STRIP];
+          ranked[std::size_t(i)].words = std::max(ranked[std::size_t(i)].words, ++strip[0] + std::max(strip[-1], strip[1]));
+        }
+      const int most = std::max_element(ranked.begin(), ranked.end(), [](const Ranked& r, const Ranked& s) { return r.words < s.words; })->words;
+      std::erase_if(ranked, [&](const Ranked& r) { return r.words < 2 || 4 * r.words < most; });
+      const auto keep = ranked.begin() + std::min<std::ptrdiff_t>(std::ssize(ranked), S::protCandidates);
+      std::partial_sort(ranked.begin(), keep, ranked.end(), [&](const Ranked& r, const Ranked& s) {
+        return r.words != s.words ? r.words > s.words : difference(r.protein) != difference(s.protein) ? difference(r.protein) < difference(s.protein) : r.protein < s.protein;
+      });
+      ranked.erase(keep, ranked.end());
+      int needed = std::max(2, (most + 3) / 4);
+      if (ranked.size() == S::protCandidates) needed = std::max(needed, ranked.back().words);
+      if (needed >= least) break;
+      least = needed;
+    }
+    for (const Ranked& r : ranked) list.push_back(r.protein);
+  }
+
+  // The score of bandAlignment if it is at most LOW, or -1. The same table with numbers of 8 bits, so compilers can calculate 16 cells at once.
+  static constexpr int CELLS = (WIDTH + 15) / 16 * 16, LOW = 255 - CELLS * LONGER_GAP - 11, LIFT = 4;   // 11 and -4 are the highest and the lowest score of a pair
+  // The rest of the table is not needed when even a perfect rest of the alignment gives no score above `needed`.
+  int lowScore(const Protein& y, int shift, int needed, const Run& run) {
+    const auto max = [](u8 a, u8 b) { return a > b ? a : b; };
+    const auto minus = [](u8 a, u8 b) { return u8((a > b ? a : b) - b); };   // never below 0
+    const int n = int(y.size()), m = int(x->size());
+    const std::size_t stride = x->size() + 2 * CELLS;
+    if (profile.empty()) {                               // scores of each letter with all of x, LIFT higher
+      profile.assign(LETTERS * stride, 0);
+      for (std::size_t a = 0; a < LETTERS; a++)
+        for (std::size_t j = 0; j < x->size(); j++) profile[a * stride + CELLS + j] = u8(SCORE[a][(*x)[j]] + LIFT);
+    }
+    u8 inside[CELLS], bias[CELLS];
+    for (int k = 0; k < CELLS; k++) { inside[k] = k < WIDTH ? 255 : 0; bias[k] = u8(k * LONGER_GAP); }
+    u8 rowH[CELLS + 1] = {}, F[CELLS + 1] = {}, best[CELLS], list[4 * CELLS] = {};
+    u8 *const H = rowH, *const next = list + 3 * CELLS;
+    u8 highest = 0;
+    const int start = std::max(0, -shift - BAND), end = std::min(n, m - shift + BAND);
+    int rest = 0;                                        // the highest score of the letters of y that follow
+    for (int i = start; i < end; i++) rest += FULL[y[std::size_t(i)]];
+    for (int i = start; i < end; i++) {
+      if (i % 1024 == 0) run.check();
+      const u8* const score = profile.data() + y[std::size_t(i)] * stride + (CELLS + i + shift - BAND);
+      u8 top = 0;
+      for (int k = 0; k < CELLS; k++) {
+        F[k] = max(minus(F[k + 1], LONGER_GAP), minus(H[k + 1], NEW_GAP));
+        H[k] = u8(max(minus(u8(H[k] + score[k]), LIFT), F[k]) & inside[k]);
+        top = max(top, H[k]);
+      }
+      highest = max(highest, top);
+      if (highest > LOW) return -1;
+      rest -= FULL[y[std::size_t(i)]];
+      if (highest <= needed && top + rest <= needed) return highest;
+      if (top <= NEW_GAP) continue;                      // too low for a gap
+      for (int k = 0; k < CELLS; k++) next[k] = u8(H[k] + bias[k]);
+      for (int k = 0; k < CELLS; k++) best[k] = max(max(next[k - 1], next[k - 2]), max(next[k - 3], next[k - 4]));
+      for (int s = 4; s < CELLS && s < top - NEW_GAP; s *= 4) {
+        std::copy_n(best, CELLS, next);
+        for (int k = 0; k < CELLS; k++) best[k] = max(max(next[k], next[k - s]), max(next[k - 2 * s], next[k - 3 * s]));
+      }
+      for (int k = 0; k < CELLS; k++) H[k] = u8(max(H[k], minus(best[k], u8(bias[k] + NEW_GAP - LONGER_GAP))) & inside[k]);
+    }
+    return highest;
+  }
+
+  struct Ranked { int words, protein; };
+  std::vector<u64> has;                                  // one bit for each word: does x have it?
+  std::vector<Slot> slots;
+  int shift = 0;
+  std::vector<int> next;                                 // [place in x] = the next place with the same word, or -1
+  std::vector<Own> own;
+  std::vector<const Own*> rare;
+  std::vector<int> won, touched;
+  std::vector<Ranked> ranked;
+  std::vector<int> votes, near, shared, choice, strips;
+  std::vector<std::size_t> stripsOf;
+  std::vector<char> counted, used;
+  std::vector<int> list;
+  std::vector<u8> profile;
+  const Protein* x = nullptr;
+  const std::vector<Orf>* proteins = nullptr;
+  const ProteinWords* words = nullptr;
+  bool isSecond = false;
 };
+
+// ---------------------------------------------------------------- twins
 
 // Identical proteins, for example copies of an insertion sequence, are paired by number: copy 1 with copy 1, copy 2 with copy 2, in the order of the
 // list. If the other genome has fewer copies, the twin of an extra copy is copy 1. So a genome against itself has a partner for every protein.
-void findTwins(ProteinSet& a, ProteinSet& b) {
-  ProteinSet* const sets[2] = {&a, &b};
+// twin[0][i] = the protein of b with exactly the same letters as protein i of a, or -1; twin[1] = the same for the proteins of b.
+void findTwins(const std::vector<Orf>& a, const std::vector<Orf>& b, std::vector<int> (&twin)[2]) {
+  const std::vector<Orf>* const sets[2] = {&a, &b};
   std::unordered_map<std::string_view, std::vector<int>> copies[2];   // the letters of a protein -> all proteins with these letters
   std::vector<std::size_t> number[2];                    // which copy is it?
   const auto lettersOf = [](const Orf& orf) { return std::string_view(reinterpret_cast<const char*>(orf.protein.data()), orf.protein.size()); };
   for (std::size_t side = 0; side < 2; side++)
-    for (const Orf& orf : sets[side]->orfs) {
+    for (const Orf& orf : *sets[side]) {
       std::vector<int>& list = copies[side][lettersOf(orf)];
       number[side].push_back(list.size());
-      list.push_back(int(&orf - sets[side]->orfs.data()));
+      list.push_back(int(&orf - sets[side]->data()));
     }
   for (std::size_t side = 0; side < 2; side++)
     for (std::size_t i = 0; i < number[side].size(); i++) {
-      const auto found = copies[1 - side].find(lettersOf(sets[side]->orfs[i]));
-      sets[side]->twin.push_back(found == copies[1 - side].end() ? -1 : found->second[number[side][i] < found->second.size() ? number[side][i] : 0]);
+      const auto found = copies[1 - side].find(lettersOf((*sets[side])[i]));
+      twin[side].push_back(found == copies[1 - side].end() ? -1 : found->second[number[side][i] < found->second.size() ? number[side][i] : 0]);
     }
-}
-
-// The proteins of "to" that can be the best hit of each protein of "from". A long protein shares words with every protein by chance, but they lie
-// on many diagonals. So we count the words in strips of 40 diagonals, and take the best two neighbouring strips: this is the width of the alignment.
-// A list of one protein needs no score: an identical protein always has the highest score, and two proteins with a shared word have a score above 0.
-std::vector<std::vector<int>> findCandidates(const ProteinSet& from, const ProteinSet& to, Run& run) {
-  struct Same { const WordIndex::Entry *begin, *end; u32 zero; };   // the proteins of "to" that have one word
-  std::vector<std::vector<int>> out(from.orfs.size());
-  const WordIndex index(to.words);
-  eachPart(run.pool, out.size(), 16, [&](std::size_t begin, std::size_t end) {
-    std::vector<Same> words;
-    std::vector<u32> firstStrip(to.orfs.size() + 1);     // the strips of protein t begin here
-    std::vector<int> inStrip, shared(to.orfs.size()), best(to.orfs.size()), list;   // shared words in each strip, in all strips of each protein, and in its best two
-    for (std::size_t f = begin; f < end; f++) {
-      run.check();
-      if (from.twin[f] >= 0) { out[f] = {from.twin[f]}; continue; }
-      const u32 length = u32(from.orfs[f].aa);
-      for (std::size_t t = 0; t < to.orfs.size(); t++) firstStrip[t + 1] = firstStrip[t] + (length + u32(to.orfs[t].aa)) / S::protBand + 2;   // the last one stays empty
-      inStrip.assign(firstStrip.back(), 0);
-      std::fill(shared.begin(), shared.end(), 0);
-      words.clear(); list.clear();
-      u32 before = WORDS;
-      for (const u64 entry : from.words[f]) {
-        const u32 word = wordOf(entry);
-        if (word == before) continue;
-        before = word;
-        words.push_back({index.entries.data() + index.start[word], index.entries.data() + index.start[word + 1], length - u32(entry)});
-        prefetch(words.back().begin);
-      }
-      for (const Same& same : words)
-        for (const WordIndex::Entry* x = same.begin; x != same.end; ++x) { inStrip[firstStrip[x->protein] + (x->place + same.zero) / S::protBand]++; shared[x->protein]++; }
-      const auto countBest = [&](std::size_t t) {
-        int highest = 0;
-        for (u32 s = firstStrip[t]; s + 1 < firstStrip[t + 1]; s++) highest = std::max(highest, inStrip[s] + inStrip[s + 1]);
-        return best[t] = highest;
-      };
-      // First the protein with most shared words. Then most of the others cannot have a quarter of its number, and need no counting.
-      int most = to.orfs.empty() ? 0 : countBest(std::size_t(std::max_element(shared.begin(), shared.end()) - shared.begin()));
-      for (std::size_t t = 0; t < to.orfs.size(); t++) {
-        if (shared[t] < 2 || 4 * shared[t] < most || countBest(t) < 2) continue;   // one word can always be chance
-        most = std::max(most, best[t]);
-        list.push_back(int(t));
-      }
-      const auto wordsWith = [&](int t) { return best[std::size_t(t)]; };
-      const auto difference = [&](int t) { return std::abs(to.orfs[std::size_t(t)].aa - from.orfs[f].aa); };
-      const auto good = std::partition(list.begin(), list.end(), [&](int t) { return 4 * wordsWith(t) >= most; });
-      const auto keep = list.begin() + std::min<std::ptrdiff_t>(good - list.begin(), S::protCandidates);
-      std::partial_sort(list.begin(), keep, good, [&](int s, int t) {
-        return wordsWith(s) != wordsWith(t) ? wordsWith(s) > wordsWith(t) : difference(s) != difference(t) ? difference(s) < difference(t) : s < t;
-      });
-      out[f].assign(list.begin(), keep);                 // a new small list: the large one is used again for the next protein
-    }
-  });
-  return out;
 }
 
 }  // namespace
@@ -409,77 +716,58 @@ Orfs predictOrfs(const Genome& genome, int geneticCode) {
     orf.protein[0] = METHIONINE;                         // GTG and TTG at the start are read as M too
     out.list.push_back(std::move(orf));
   }
+  out.words = std::make_shared<const ProteinWords>(out.list);
   return out;
 }
 
 // ---------------------------------------------------------------- reciprocal best hits and their mean identity (AAI)
 
-ProteinComparison compareProteins(const std::vector<Orf>& a, const std::vector<Orf>& b, Run& run) {
-  ProteinSet sets[2] = {{a, {}, {}}, {b, {}, {}}};
-  findTwins(sets[0], sets[1]);
-  for (ProteinSet& set : sets) {
-    set.words.resize(set.orfs.size());
-    run.pool.each(set.orfs.size(), [&](std::size_t i) { run.check(); set.words[i] = wordsOf(set.orfs[i].protein); });
-  }
-  std::vector<std::vector<int>> candidates[2];
-  run.pool.each(2, [&](std::size_t side) { candidates[side] = findCandidates(sets[side], sets[1 - side], run); });
-
-  const auto diagonal = [&](int f, int t) {
-    return bestDiagonal(sets[0].words[std::size_t(f)], sets[1].words[std::size_t(t)], a[std::size_t(f)].aa, b[std::size_t(t)].aa, run);
-  };
-  // Every pair that needs a score, once: both directions use the same alignment.
-  using Pair = std::pair<int, int>;                      // protein of a, protein of b
-  const auto pairOf = [](std::size_t side, std::size_t from, int to) { return side == 0 ? Pair(int(from), to) : Pair(to, int(from)); };
-  std::vector<Pair> scored;
-  for (std::size_t side = 0; side < 2; side++)
-    for (std::size_t f = 0; f < candidates[side].size(); f++)
-      if (candidates[side][f].size() > 1) for (const int t : candidates[side][f]) scored.push_back(pairOf(side, f, t));
-  std::sort(scored.begin(), scored.end());
-  scored.erase(std::unique(scored.begin(), scored.end()), scored.end());
-  std::vector<int> score(scored.size());
-  run.pool.each(scored.size(), [&](std::size_t i) {
+ProteinComparison compareProteins(const Orfs& first, const Orfs& second, Run& run) {
+  const std::vector<Orf> &a = first.list, &b = second.list;
+  std::vector<int> twin[2];
+  findTwins(a, b, twin);
+  // The best hit of every protein in the other genome. An identical protein always has the highest score.
+  std::vector<Hit> found[2] = {std::vector<Hit>(a.size()), std::vector<Hit>(b.size())};
+  eachWithMemory<Search>(run.pool, a.size() + b.size(), [&](std::size_t i, Search& search) {
     run.check();
-    const auto [f, t] = scored[i];
-    const Protein &x = a[std::size_t(f)].protein, &y = b[std::size_t(t)].protein;
-    score[i] = align<true>(x, y, diagonal(f, t), run).score;
+    // The longest proteins of both genomes come first: they need most time.
+    const std::size_t both = 2 * std::min(a.size(), b.size()), side = i < both ? i % 2 : a.size() < b.size(), f = i < both ? i / 2 : i - both / 2;
+    if (twin[side][f] >= 0) { found[side][f].protein = twin[side][f]; return; }
+    const Orfs &own = side ? second : first, &other = side ? first : second;
+    found[side][f] = search.bestHit(own.list, *own.words, int(f), other.list, *other.words, side == 1, run);
   });
 
-  std::vector<int> best[2];
-  for (std::size_t side = 0; side < 2; side++)
-    for (std::size_t f = 0; f < candidates[side].size(); f++) {
-      const std::vector<int>& list = candidates[side][f];
-      int hit = list.size() == 1 ? list[0] : -1, highest = 0;
-      if (list.size() > 1)
-        for (const int t : list) {                       // if scores are equal, the first one of the list
-          const int s = score[std::size_t(std::lower_bound(scored.begin(), scored.end(), pairOf(side, f, t)) - scored.begin())];
-          if (s > highest) { highest = s; hit = t; }
-        }
-      best[side].push_back(hit);
-    }
-
+  struct Pair { int a, b, shift, others; };
+  const auto before = [](const Pair& x, const Pair& y) { return x.a != y.a ? x.a < y.a : x.b < y.b; };
   std::vector<Pair> hits;                                // the best hits of both sides, now aligned completely
+  const auto pairOf = [](std::size_t side, std::size_t from, const Hit& hit) { return side == 0 ? Pair{int(from), hit.protein, hit.shift, hit.others} : Pair{hit.protein, int(from), hit.shift, hit.others}; };
   for (std::size_t side = 0; side < 2; side++)
-    for (std::size_t f = 0; f < best[side].size(); f++) if (best[side][f] >= 0) hits.push_back(pairOf(side, f, best[side][f]));
-  std::sort(hits.begin(), hits.end());
-  hits.erase(std::unique(hits.begin(), hits.end()), hits.end());
+    for (std::size_t f = 0; f < found[side].size(); f++) if (found[side][f].protein >= 0) hits.push_back(pairOf(side, f, found[side][f]));
+  std::sort(hits.begin(), hits.end(), before);
+  hits.erase(std::unique(hits.begin(), hits.end(), [](const Pair& x, const Pair& y) { return x.a == y.a && x.b == y.b; }), hits.end());   // both sides give the same shift
   std::vector<Aligned> aligned(hits.size());
   run.pool.each(hits.size(), [&](std::size_t i) {
     run.check();
-    const auto [f, t] = hits[i];
-    const Protein &x = a[std::size_t(f)].protein, &y = b[std::size_t(t)].protein;
-    if (x == y) aligned[i] = {0, int(x.size()), int(x.size()), 1, 1};
-    else aligned[i] = align<false>(x, y, diagonal(f, t), run);
+    const Pair& hit = hits[i];
+    const Protein &x = a[std::size_t(hit.a)].protein, &y = b[std::size_t(hit.b)].protein;
+    if (x == y) { aligned[i] = {0, int(x.size()), int(x.size()), 1, 1}; return; }
+    const Straight piece = bestStraight(x, y, hit.shift);
+    if (!straightIsBest(x, y, hit.shift, piece.score, hit.others) && !straightIsBest(y, x, -hit.shift, piece.score, hit.others)) { aligned[i] = align<false>(x, y, hit.shift, run); return; }
+    Aligned& out = aligned[i];
+    out.columns = piece.to - piece.from;
+    for (int k = piece.from; k < piece.to; k++) out.same += x[std::size_t(k)] == y[std::size_t(k + hit.shift)];
+    out.coverX = double(out.columns) / double(x.size()); out.coverY = double(out.columns) / double(y.size());
   });
 
   ProteinComparison out;
   std::vector<char> paired[2] = {std::vector<char>(a.size()), std::vector<char>(b.size())}, similar(hits.size());
   double sum = 0;
   for (std::size_t i = 0; i < hits.size(); i++) {
-    const auto [f, t] = hits[i];
+    const int f = hits[i].a, t = hits[i].b;
     const Aligned& r = aligned[i];
     const double coverage = a[std::size_t(f)].aa <= b[std::size_t(t)].aa ? r.coverX : r.coverY;   // of the shorter protein
     similar[i] = r.same >= S::protIdentity * r.columns && coverage >= S::protCoverage;
-    if (!similar[i] || best[0][std::size_t(f)] != t || best[1][std::size_t(t)] != f) continue;      // the best hit must be the same in both directions
+    if (!similar[i] || found[0][std::size_t(f)].protein != t || found[1][std::size_t(t)].protein != f) continue;      // the best hit must be the same in both directions
     out.pairs.push_back({f, t, 100.0 * r.same / r.columns, 100 * coverage});
     paired[0][std::size_t(f)] = paired[1][std::size_t(t)] = 1;
     sum += out.pairs.back().identity;
@@ -488,9 +776,9 @@ ProteinComparison compareProteins(const std::vector<Orf>& a, const std::vector<O
   for (std::size_t side = 0; side < 2; side++)
     for (std::size_t f = 0; f < paired[side].size(); f++) {
       if (paired[side][f]) continue;
-      const int hit = best[side][f];
-      const bool close = hit >= 0 && similar[std::size_t(std::lower_bound(hits.begin(), hits.end(), pairOf(side, f, hit)) - hits.begin())];
-      out.alone[side].push_back({int(f), close ? hit : -1, sets[side].twin[f] >= 0 ? EXTRA_COPY : close ? CLOSER_PAIR : NOT_SIMILAR});
+      const int hit = found[side][f].protein;
+      const bool close = hit >= 0 && similar[std::size_t(std::lower_bound(hits.begin(), hits.end(), pairOf(side, f, found[side][f]), before) - hits.begin())];
+      out.alone[side].push_back({int(f), close ? hit : -1, twin[side][f] >= 0 ? EXTRA_COPY : close ? CLOSER_PAIR : NOT_SIMILAR});
     }
   out.countA = int(a.size()); out.countB = int(b.size());
   if (!out.pairs.empty()) {
@@ -499,6 +787,7 @@ ProteinComparison compareProteins(const std::vector<Orf>& a, const std::vector<O
   }
   return out;
 }
+
 
 // ---------------------------------------------------------------- effect of each variant on the predicted proteins of genome A
 

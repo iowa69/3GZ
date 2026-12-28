@@ -12,7 +12,6 @@
 namespace gz {
 namespace {
 
-constexpr u64 EMPTY = ~u64(0);                           // a free slot; no k-mer has this value
 constexpr int BATCH = 128;                               // k-mers that we handle together
 
 inline u64 hashKmer(u64 kmer) {
@@ -27,9 +26,8 @@ inline u64 hashKmer(u64 kmer) {
 KmerTable::KmerTable(const u8* seq, int size, const Run* run) {
   std::size_t n = 4096;
   while (double(n) < size * 1.6) n *= 2;                 // at least 37% of the slots stay free, so every search ends
-  key.assign(n, EMPTY);
+  entry.resize(n);
   where.resize(n);
-  copies.resize(n);
   mask = n - 1;
   struct { u64 kmer, slot; u32 place; } batch[BATCH];
   int held = 0;
@@ -38,16 +36,16 @@ KmerTable::KmerTable(const u8* seq, int size, const Run* run) {
     for (int i = 0; i < held; i++) {
       const u64 kmer = batch[i].kmer;
       std::size_t slot = batch[i].slot;
-      while (key[slot] != kmer && key[slot] != EMPTY) slot = (slot + 1) & mask;
-      if (key[slot] == EMPTY) { key[slot] = kmer; where[slot] = batch[i].place; copies[slot] = 1; distinct++; }
-      else if (copies[slot] < 65535) copies[slot]++;
+      while (entry[slot] >> 16 != kmer && entry[slot] != 0) slot = (slot + 1) & mask;
+      if (entry[slot] == 0) { entry[slot] = kmer << 16 | 1; where[slot] = batch[i].place; distinct++; }
+      else if ((entry[slot] & 65535) < 65535) entry[slot]++;
     }
     total += held;
     held = 0;
   };
   forEachKmer(seq, 0, size, [&](int start, int strand, u64 kmer) {
     const u64 slot = hashKmer(kmer) & mask;
-    prefetch(&key[slot]); prefetch(&where[slot]); prefetch(&copies[slot]);
+    prefetch(&entry[slot]); prefetch(&where[slot]);
     batch[held++] = {kmer, slot, u32(start) << 1 | u32(strand)};
     if (held == BATCH) store();
   });
@@ -55,19 +53,16 @@ KmerTable::KmerTable(const u8* seq, int size, const Run* run) {
 }
 
 int KmerTable::find(u64 kmer) const {
-  if (key.empty()) return -1;
-  for (std::size_t slot = hashKmer(kmer) & mask; key[slot] != EMPTY; slot = (slot + 1) & mask) if (key[slot] == kmer) return int(slot);
+  if (entry.empty()) return -1;
+  for (std::size_t slot = hashKmer(kmer) & mask; entry[slot] != 0; slot = (slot + 1) & mask) if (entry[slot] >> 16 == kmer) return int(slot);
   return -1;
 }
 
 void KmerTable::findAll(const u64* kmers, int* found, int n) const {
-  if (key.empty()) { std::fill(found, found + n, -1); return; }
+  if (entry.empty()) { std::fill(found, found + n, -1); return; }
   for (int from = 0; from < n; from += BATCH) {
     const int to = std::min(n, from + BATCH);
-    for (int i = from; i < to; i++) {
-      const u64 slot = hashKmer(kmers[i]) & mask;
-      prefetch(&key[slot]); prefetch(&copies[slot]);     // the next question is nearly always count()
-    }
+    for (int i = from; i < to; i++) prefetch(&entry[hashKmer(kmers[i]) & mask]);
     for (int i = from; i < to; i++) found[i] = find(kmers[i]);
   }
 }
@@ -123,15 +118,13 @@ Common countCommon(const KmerTable& a, const KmerTable& b, const KmerTable* c, P
 }  // namespace
 
 // Exact set comparison of two genomes. No sampling, so there is no sampling error.
-KmerSimilarity kmerSimilarity(const KmerTable& a, const KmerTable& b, Pool& pool) {
+KmerSimilarity kmerSimilarity(int inBoth, int distinctA, int distinctB) {
   KmerSimilarity r;
-  r.shared = a.slots() <= b.slots() ? countCommon(a, b, nullptr, pool).inB : countCommon(b, a, nullptr, pool).inB;
-  r.distinctA = a.distinct;
-  r.distinctB = b.distinct;
+  r.shared = inBoth; r.distinctA = distinctA; r.distinctB = distinctB;
   const double shared = r.shared;
-  r.jaccard = shared / (double(a.distinct) + b.distinct - shared);
-  r.containA = shared / a.distinct;
-  r.containB = shared / b.distinct;
+  r.jaccard = shared / (double(distinctA) + distinctB - shared);
+  r.containA = shared / distinctA;
+  r.containB = shared / distinctB;
   if (r.shared) {                                        // Ondov et al. 2016
     r.mash = std::max(0.0, -ln(2 * r.jaccard / (1 + r.jaccard)) / S::k);
     r.mashIdentity = 100 * (1 - *r.mash);

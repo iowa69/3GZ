@@ -258,6 +258,10 @@ def memory_cases(d, a, b):
     if 'Sanitizer' in run('--version', preexec_fn=limited(3000000))[2]: skip('memory and threads (a program with a sanitizer has its own memory)'); return
     got = [run('--example', '--threads', '256', '--quiet', preexec_fn=limited(4000000))[0] for _ in range(3)]
     check('256 threads and a limit of 4 GB: the example works', got == [0, 0, 0], got)
+    most = resource.getrlimit(resource.RLIMIT_STACK)[1]; large = 65536 * 1024 if most == resource.RLIM_INFINITY else min(65536 * 1024, most)
+    def servers(): resource.setrlimit(resource.RLIMIT_STACK, (large, most)); limited(4000000)()
+    got = [run('--example', '--threads', '256', '--quiet', preexec_fn=servers)[0] for _ in range(3)]
+    check('... also if the computer gives each thread a large stack (ulimit -s)', got == [0, 0, 0], (got, large))
     code, _, err = run('--example', '--threads', '24', preexec_fn=limited(300000))
     check('too little memory: the message says that fewer threads help', code == 3 and '--threads 4' in err and err.count('\n') == 1, (code, err))
     with open(f'{d}/r.fq', 'w') as f: f.writelines(f'@r\n{"ACGTTGCA" * 12}\n+\n{"I" * 96}\n' for _ in range(50))

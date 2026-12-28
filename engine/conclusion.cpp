@@ -39,6 +39,81 @@ string joined(const Texts& list, const string& last = " and ") {
 }
 string capital(string text) { if (!text.empty() && text[0] >= 'a' && text[0] <= 'z') text[0] = char(text[0] - 'a' + 'A'); return text; }
 
+// A number, or "3 of 17": the parts of a sentence that can be different for two pairs of genomes. Returns the end of the part that begins
+// at i, or i. "21-mers" and "95-96%" are words, not numbers.
+std::size_t partEnd(const string& t, std::size_t i) {
+  const auto digit = [&](std::size_t k) { return k < t.size() && t[k] >= '0' && t[k] <= '9'; };
+  const auto letter = [&](std::size_t k) { return k < t.size() && ((t[k] >= 'a' && t[k] <= 'z') || (t[k] >= 'A' && t[k] <= 'Z')); };
+  if (i && (digit(i - 1) || letter(i - 1) || t[i - 1] == '-' || t[i - 1] == '.' || t[i - 1] == ',')) return i;
+  std::size_t end = i;
+  while (digit(end) || (end > i && (t[end] == ',' || t[end] == '.') && digit(end + 1))) end++;
+  if (end == i) return i;
+  if (end < t.size() && t[end] == '%') end++;
+  if (letter(end) || (end < t.size() && t[end] == '-')) return i;
+  for (const string of : {" of ", " of the ", " of these "})
+    if (t.compare(end, of.size(), of) == 0) { const std::size_t next = partEnd(t, end + of.size()); if (digit(end + of.size()) && next > end + of.size()) return next; }
+  return end;
+}
+
+struct Said { string text; Texts names; string see = ""; bool differ = false; };     // one statement about some pairs. differ = it has another number for each pair
+
+double valueOf(const string& part) {                     // "46,624 of 47,972" = 46624
+  double value = 0, unit = 1;
+  bool point = false;
+  for (const char x : part) {
+    if (x >= '0' && x <= '9') { if (point) { unit /= 10; value += (x - '0') * unit; } else value = 10 * value + (x - '0'); }
+    else if (x == '.') point = true; else if (x != ',') break;
+  }
+  return value;
+}
+
+// The same statement about several pairs becomes one. If only the numbers are different, it gets the numbers of all pairs, in the order of their
+// names: "A and C, B and C: 3 and 5 SNPs are in repeats." near = only if the numbers are similar: at most two times as large.
+std::vector<Said> together(const std::vector<Said>& list, bool near = false) {
+  struct Shape { string words; Texts parts; };
+  const auto shapeOf = [](const string& text) {
+    Shape out;
+    for (std::size_t i = 0; i < text.size();) {
+      const std::size_t end = partEnd(text, i);
+      if (end > i) { out.parts.push_back(text.substr(i, end - i)); out.words += '\1'; i = end; } else out.words += text[i++];
+    }
+    return out;
+  };
+  const auto similar = [](const string& x, const string& y) { const double a = valueOf(x), b = valueOf(y); return std::max(a, b) <= 2 * std::min(a, b); };
+  struct Group { Said said; Shape shape; std::vector<Texts> parts; };
+  std::vector<Group> groups;
+  for (const Said& x : list) {
+    Shape shape = shapeOf(x.text);
+    const auto same = std::find_if(groups.begin(), groups.end(), [&](const Group& g) {
+      return g.shape.words == shape.words && g.said.see == x.see && (!near || std::equal(shape.parts.begin(), shape.parts.end(), g.shape.parts.begin(), similar)) && std::none_of(x.names.begin(), x.names.end(), [&](const string& name) { return std::find(g.said.names.begin(), g.said.names.end(), name) != g.said.names.end(); });
+    });
+    if (same == groups.end()) { groups.push_back({x, shape, {x.names.size(), shape.parts}}); continue; }
+    same->said.names.insert(same->said.names.end(), x.names.begin(), x.names.end());
+    same->parts.insert(same->parts.end(), x.names.size(), shape.parts);
+  }
+  std::vector<Said> out;
+  for (Group& g : groups) {
+    std::vector<std::pair<string, Texts>> sorted;        // A and B, then A and C, then B and C
+    for (std::size_t i = 0; i < g.parts.size(); i++) sorted.push_back({g.said.names[i], g.parts[i]});
+    std::sort(sorted.begin(), sorted.end());
+    for (std::size_t i = 0; i < sorted.size(); i++) { g.said.names[i] = sorted[i].first; g.parts[i] = sorted[i].second; }
+    std::size_t at = 0;
+    string text;
+    for (const char letter : g.shape.words) {
+      if (letter != '\1') { text += letter; continue; }
+      Texts parts;
+      for (const Texts& one : g.parts) parts.push_back(one[at]);
+      at++;
+      const bool equal = std::all_of(parts.begin(), parts.end(), [&](const string& x) { return x == parts[0]; });
+      text += equal ? parts[0] : joined(parts);
+      g.said.differ = g.said.differ || !equal;
+    }
+    g.said.text = text;
+    out.push_back(std::move(g.said));
+  }
+  return out;
+}
+
 const string SPECIES_ZONE = number(L::speciesAni) + "-" + number(R::speciesHigh) + "%";
 const string STRAIN = number(L::strainAni) + "%";
 
@@ -66,13 +141,6 @@ struct Piece {                                           // DNA of S::largeEvent
   bool again() const { return own && *own >= S::copyShare; }
 };
 
-struct Spread {                                          // SNPs in windows along the first genome
-  int windows = 0, empty = 0, limit = 0, dense = 0;      // dense = windows with at least "limit" SNPs: more than chance allows
-  i64 snps = 0, inDense = 0;
-  double expectedEmpty = 0;
-  bool testable = false;
-};
-
 struct View {
   const PairResult& p;
   const PairDetail& d;
@@ -83,6 +151,8 @@ struct View {
   char less = 'A', more = 'B';                           // the genome with the smaller aligned part, and the one with the larger part
   i64 small = 0;                                         // indels below S::largeEvent bases
   int hard = 0, runs = 0;                                // SNPs and small indels in difficult places, small indels in runs of equal bases
+  int inRepeats = 0, atEnds = 0;                         // the same for repeats, and for the ends of contigs. One difference can be in two kinds of places
+  int changes = 0, inGenes = 0;                          // SNPs and indels of all sizes, and those in predicted genes
   int rearranged = 0;                                    // blocks that are inverted, or in another place, or both
   double inRuns = 0;                                     // the part of the first genome that lies in such runs
   std::vector<Piece> pieces;
@@ -110,7 +180,12 @@ struct View {
       && std::none_of(d.blocks.begin(), d.blocks.end(), [](const Block& x) { return x.inverted || x.moved; });
   }
   bool cut() const { return kind == SAME && !p.sameCircle; }
-  i64 alone(int side) const { const Ledger& l = side ? p.ledgerB : p.ledgerA; return i64(l.indel) + l.unaligned; }
+  i64 alone(int side) const { const Ledger& l = side ? p.ledgerB : p.ledgerA; return i64(l.indel) + l.unaligned; }       // bases without a partner
+  const Gaps& gaps(int side) const { return side ? p.gapsB : p.gapsA; }                                                  // those at assembly gaps
+  int gapPieces() const { return p.gapsA.count + p.gapsB.count; }
+  bool lacks() const { return alone(0) > gaps(0).bases || alone(1) > gaps(1).bases; }                                    // some bases really have no partner
+  int broken() const { return p.stopCodons + p.byEffect[FRAMESHIFT] + p.byEffect[GENE_CUT]; }                            // changes that can break a gene
+  bool drafts() const { return a.contigs.size() > 1 || b.contigs.size() > 1; }
   char letter(int side) const { return side ? p.second : p.first; }
   string names() const { return string(1, p.first) + " and " + p.second; }
 };
@@ -162,7 +237,7 @@ void wordsOf(const Genome& genome, const Piece& piece, F&& visit) {
 
 void findPieces(View& v) {
   for (const Variant& x : v.d.variants) {
-    if (x.type == SNP) continue;
+    if (x.type == SNP || x.zone & GAP) continue;         // an assembly gap is not a difference
     if (x.length < S::largeEvent) { v.small++; continue; }
     Piece piece{x.type == INS ? 1 : 0, x.type == INS ? x.b : x.a, x.length};
     piece.indel = true;
@@ -170,6 +245,7 @@ void findPieces(View& v) {
   }
   for (const int side : {0, 1})
     for (const Segment& s : v.d.segments[side]) {
+      if (s.kind == "assembly_gap") continue;
       if (s.length < S::largeEvent) { v.shorter[side].add(s.length); continue; }
       if (s.kind == "divergent" && s.partner) {          // both genomes have DNA here, but it does not align
         if (side) continue;                              // the same place, seen from the first genome
@@ -257,7 +333,9 @@ void countGenes(View& v, const Comparison& c) {          // genes with at least 
   }
 }
 
-// Would chance alone place the SNPs like this? A window of n bases then has SNPs like n throws of a coin (binomial).
+}  // namespace
+
+// By chance alone, a window of n bases has SNPs like n throws of a coin (binomial).
 Spread spreadOf(const Windows& w) {
   Spread out;
   std::map<int, int> sizes;                              // aligned bases -> number of windows
@@ -288,6 +366,8 @@ Spread spreadOf(const Windows& w) {
     if (w.aligned[i] >= R::halfWindow && w.snps[i] >= out.limit) { out.dense++; out.inDense += w.snps[i]; }
   return out;
 }
+
+namespace {
 
 // Which part of the SNPs in genes would keep the amino acid by chance? We try all 9 changes of each codon of the first genome,
 // and give transitions and transversions the same weight as in the real SNPs, because transitions keep the amino acid more often.
@@ -496,12 +576,22 @@ string countsOf(const View& v) {
   return none(v.p.total.mismatches, "SNP") + ", " + none(v.small, "indel") + " below " + size + " bases and " + none(v.events(), "structural difference") + " of " + size + " bases or more";
 }
 string alignedText(const View& v) { return percent(v.p.afA) + " of genome " + v.p.first + " and " + percent(v.p.afB) + " of genome " + v.p.second + " align"; }
+string gapText(const View& v) {                          // the assembly gaps, if there are any
+  const int n = v.gapPieces();
+  return n ? " " + many(n, "piece") + choose(n, " is", " are") + " not counted, because " + choose(n, "it stands", "they stand") + " at a gap in an assembly." : "";
+}
 string restText(const View& v) {                         // no difference was counted, but the files are not identical. Why?
-  if (v.differences() + v.events() > 0) return "";
-  Texts why, bases;
+  if (v.differences() + v.events() > 0) return gapText(v);
+  Texts why, bases, hidden;
   if (v.p.total.unknownPairs) why.push_back(many(v.p.total.unknownPairs, "aligned position") + choose(v.p.total.unknownPairs, " has", " have") + " an unknown letter (N)");
-  for (const int side : {0, 1}) if (v.alone(side)) bases.push_back(many(v.alone(side), "base") + " of genome " + v.letter(side));
-  if (!bases.empty()) why.push_back(joined(bases) + choose(v.alone(0) + v.alone(1), " has", " have") + " no partner");
+  i64 all = 0, atGaps = 0;
+  for (const int side : {0, 1}) {
+    const i64 gap = v.gaps(side).bases, known = v.alone(side) - gap;
+    if (known > 0) { bases.push_back(many(known, "base") + " of genome " + v.letter(side)); all += known; }
+    if (gap) { hidden.push_back(many(gap, "base") + " of genome " + v.letter(side)); atGaps += gap; }
+  }
+  if (!bases.empty()) why.push_back(joined(bases) + choose(all, " has", " have") + " no partner");
+  if (!hidden.empty()) why.push_back(joined(hidden) + choose(atGaps, " is", " are") + " at a gap in an assembly");
   return why.empty() ? "" : " The files are not identical, because " + joined(why) + ".";
 }
 string aaiText(const View& v) { return v.p.aai ? "The mean identity of their predicted proteins (AAI) is " + similarityText(*v.p.aai) + ", from " + many(v.p.proteinPairs, "pair") + "." : "No pair of matching proteins was found."; }
@@ -541,26 +631,20 @@ string verdictWords(const View& v) {
     case COPIES: return copiesText(v) + " One file probably contains the same sequence more than once. Please check the file.";
     case FAR: return (v.p.blocks ? capital(alignedText(v)) + "." : "No region aligns.") + " This is too little, or the identity is too low, for a list of SNPs. " + aaiText(v);
     case INSIDE: return percent(v.high) + " of " + genome(v.more) + " aligns with " + genome(v.less) + ", with an ANI of " + similarityText(*v.p.ani) + ". But only " + percent(v.low) + " of " + genome(v.less) + " aligns. "
-      + capital(genome(v.more)) + " can be a part of a genome, a plasmid or an incomplete assembly. We count " + countsOf(v) + ".";
+      + capital(genome(v.more)) + " can be a part of a genome, a plasmid or an incomplete assembly. We count " + countsOf(v) + "." + gapText(v);
     default: return ani + limitText(v, "This") + " " + capital(alignedText(v)) + ". We count " + countsOf(v) + "." + restText(v);
   }
 }
 
 // ---------------------------------------------------------------- 4. the chain
 
-// One text for each pair. Pairs with the same text are joined. With three genomes, each text begins with the names of its pairs.
+// One text for each pair, and one text for pairs with the same statement. A text begins with the names of its pairs, but not if it is true for all pairs.
 template <class F>
 string perPair(const Views& views, F&& textOf) {
-  std::vector<std::pair<string, Texts>> groups;
-  for (const View& v : views) {
-    const string text = textOf(v);
-    if (text.empty()) continue;
-    const auto same = std::find_if(groups.begin(), groups.end(), [&](const auto& g) { return g.first == text; });
-    if (same == groups.end()) groups.push_back({text, {v.names()}}); else same->second.push_back(v.names());
-  }
-  if (views.size() == 1) return groups.empty() ? "" : groups[0].first;
+  std::vector<Said> list;
+  for (const View& v : views) if (const string text = textOf(v); !text.empty()) list.push_back({text, {v.names()}});
   string out;
-  for (const auto& [text, names] : groups) out += (out.empty() ? "" : "\n") + (names.size() == views.size() ? string("Each pair") : joined(names, ", ")) + ": " + text;
+  for (const Said& x : together(list, true)) out += (out.empty() ? "" : "\n") + (views.size() == 1 || (x.names.size() == views.size() && !x.differ) ? "" : joined(x.names, ", ") + ": ") + x.text;
   return out;
 }
 template <class F>
@@ -581,17 +665,31 @@ struct Chain {
   const Views& views;
   std::vector<ChainStep> steps;
   bool two, allEqual, anyOpen, anyReads;
+  static constexpr const char* CORRECT = "Are the files correct and complete?";
 
   Chain(const Comparison& comparison, const Views& v) : c(comparison), views(v), two(v.size() == 1),
     allEqual(std::all_of(v.begin(), v.end(), [](const View& x) { return x.equal(); })), anyOpen(std::any_of(v.begin(), v.end(), [](const View& x) { return x.open(); })),
     anyReads(std::any_of(comparison.genomeResults.begin(), comparison.genomeResults.end(), [](const GenomeResult& r) { return r.reads.has_value(); })) {}
 
   ChainStep& add(const char* id, int level, const char* question) {
-    steps.push_back({id, level, true, question, "", {}, "", ""});
+    steps.push_back({id, level, true, question, "", {}, "", "", "", ""});
     return steps.back();
   }
 
   double gcOf(const Genome& g) const { return g.known ? 100 * double(g.count[1] + g.count[2]) / g.known : 0; }
+
+  // "4.11" and "4.22 million bases", or "95,000" and "120,000 bases"
+  static std::pair<string, string> sizeWords(int shortest, int longest) {
+    const bool large = shortest >= 1000000;
+    const auto words = [&](int n) { return large ? fixed(n / 1e6, 2) : withCommas(n); };
+    const string unit = large ? " million bases" : " bases", first = words(shortest), last = words(longest);
+    return {first == last ? first + unit : first, last + unit};
+  }
+  string gapsOf(const Genome& g) const {                 // long runs of unknown letters
+    const GenomeResult& r = c.genomeResults[std::size_t(g.label - 'A')];
+    if (!r.gaps) return "";
+    return (r.gapBases == g.unknown ? string(" They are") : " " + withCommas(r.gapBases) + " of them are") + " in " + many(r.gaps, "gap") + " of the assembly (" + std::to_string(S::unknownRun) + " or more in a row).";
+  }
 
   void size() {
     ChainStep& s = add("size", 1, "How big are the genomes, and what are they made of?");
@@ -600,7 +698,7 @@ struct Chain {
     const Genome *longest = &c.genomes[0], *shortest = longest, *high = longest, *low = longest;
     for (const Genome& g : c.genomes) {
       s.seen.push_back({string(1, g.label), many(g.length, "base") + " in " + many(i64(g.contigs.size()), "contig") + ". GC content " + fixed(gcOf(g), 2) + "%."
-        + (g.unknown ? " " + many(g.unknown, "letter") + choose(g.unknown, " is", " are") + " unknown (N)." : "")});
+        + (g.unknown ? " " + many(g.unknown, "letter") + choose(g.unknown, " is", " are") + " unknown (N)." : "") + gapsOf(g)});
       lengths.insert(g.length);
       if (g.length > longest->length) longest = &g;
       if (g.length < shortest->length) shortest = &g;
@@ -619,7 +717,10 @@ struct Chain {
     const string rule = "Within one species it is usually at most about " + number(L::gcSpecies) + " point (" + cite("meier2014") + ").";
     s.means += difference <= 0 ? " The GC content is the same." : " The GC content differs by " + (fixed(difference, 2) == "0.00" ? string("less than 0.01") : fixed(difference, 2)) + " percentage points" + (two ? "" : " (" + pairOf(*high, *low) + ")") + ". " + rule
       + (difference <= L::gcSpecies ? " This fits one species, but it does not prove it: unrelated genomes can also have the same GC content." : shortOne ? " But this rule is for whole genomes, and genome " + string(1, shortest->label) + " is short." : " So this is a first sign of two species.");
-    s.open = shortOne ? "Is the shorter sequence a part of the longer one, or is it something else?" : lengths.size() == 1 ? "Is the sequence itself the same?" : "How much of the sequence is the same?";
+    s.open = s.openBrief = shortOne ? "Is the shorter sequence a part of the longer one, or is it something else?" : lengths.size() == 1 ? "Is the sequence itself the same?" : "How much of the sequence is the same?";
+    const auto [from, to] = sizeWords(shortest->length, longest->length);
+    s.brief = (lengths.size() == 1 ? string(two ? "Both" : "All") + " have " + many(longest->length, "base") : from == to ? "About " + to + " each" : from + " to " + to) + ", "
+      + (difference <= 0 ? "and the same GC content." : difference <= L::gcSpecies ? "with nearly the same GC content." : "with different GC content.");
   }
 
   void kmers() {
@@ -654,14 +755,32 @@ struct Chain {
         default: return "Is there any longer region that is still similar?";
       }
     });
+    s.brief = perPair(views, [](const View& v) -> string {
+      const KmerSimilarity& w = v.p.words;
+      const string first(1, w.containA >= w.containB ? v.p.first : v.p.second), second(1, w.containA >= w.containB ? v.p.second : v.p.first), what = "of the words of 21 bases";
+      const string low = fixed(100 * std::min(w.containA, w.containB), 0), high = fixed(100 * std::max(w.containA, w.containB), 0);
+      switch (wordsKind(v)) {
+        case ALL: return "They share all words of 21 bases.";
+        case NEARLY: return "They share nearly all words of 21 bases.";
+        case PART: return "Nearly all words of " + first + " are also in " + second + ", but not the other way round.";
+        case SOME: return "They share " + (low == high ? "about " + low : low == "0" ? "up to " + high : low + "-" + high) + "% " + what + ".";
+        case FEW: return "They share almost no words of 21 bases.";
+        default: return "They share no word of 21 bases.";
+      }
+    });
+    std::set<WordsKind> kinds;
+    for (const View& v : views) kinds.insert(wordsKind(v));
+    s.openBrief = kinds.count(PART) || kinds.count(SOME) ? "Are the missing words changed bases or missing pieces, and where are they?" : kinds.count(NEARLY) ? "Why are a few words missing, and is the order the same?"
+      : kinds.count(ALL) ? "Are the words also in the same order?" : "Is there any longer region that is still similar?";
   }
 
   void synteny() {
     ChainStep& s = add("synteny", 3, "Are the same pieces in the same order?");
-    s.because = perPair(views, [](const View& v) -> string {
+    const string why = perPair(views, [](const View& v) -> string {
       const WordsKind w = wordsKind(v);
       return w == ALL ? "All words are shared, but words have no position. The order, or the number of copies, can still be different." : w == NEARLY ? "Nearly all words are shared, but words have no position. The order can still be different." : w == PART || w == SOME ? "Many words are only in one genome, but words do not show where, and why." : "Almost no word is shared. But regions can still be similar without 21 equal bases in a row.";
-    }) + (two ? " " : "\n") + "So we align the genomes: we put the matching parts side by side.";
+    });
+    s.because = why + (why.compare(1, 5, " and ") == 0 ? "\n" : " ") + "So we align the genomes: we put the matching parts side by side.";     // "A and B: ..." = one line for each group of pairs
     s.seen = seenPairs(views, [](const View& v) -> string {
       if (v.kind == IDENTICAL) return "The two sequences have the same checksum: every base is the same.";
       if (v.cut()) return "100% of both genomes align, in " + many(v.p.blocks, "block") + ". Every base has an equal partner, in the same order.";
@@ -672,6 +791,9 @@ struct Chain {
       out += v.rearranged ? " " + many(v.rearranged, "block") + choose(v.rearranged, " is", " are") + " inverted or in another place." : " No block is inverted or in another place.";
       return out + layoutText(v);
     });
+    for (const Genome& g : c.genomes)
+      if (g.contigs.size() > 1 && std::any_of(views.begin(), views.end(), [&](const View& v) { return v.open() && (&v.a == &g || &v.b == &g); }))
+        s.seen.push_back({string(1, g.label), "The file does not tell the order of the " + withCommas(i64(g.contigs.size())) + " contigs of genome " + g.label + "."});
     s.means = perPair(views, [](const View& v) -> string {
       switch (v.kind) {
         case IDENTICAL: return "The two sequences are identical. No other level can find a difference.";
@@ -681,9 +803,23 @@ struct Chain {
         case INSIDE: return "Genome " + string(1, v.more) + " matches a part of genome " + v.less + ". The rest of genome " + v.less + " has no partner.";
         case PARTLY: return "Less than " + number(100 * L::speciesAf) + "% of genome " + string(1, v.less) + " aligns. Below this limit, the ANI cannot decide about a species (" + cite("varghese2015") + ").";
         default: return string("We can compare the genomes base by base.") + (v.low >= L::speciesAf ? " At least " + number(100 * L::speciesAf) + "% of both genomes aligns, so the ANI can also be used for a statement about species (" + cite("varghese2015") + ")." : "")
-          + (v.rearranged ? " Most of the sequence has the same order." : v.p.blocks > 1 ? " The blocks have the same order in both genomes." : "");
+          + (v.rearranged ? " Most of the sequence has the same order." : v.drafts() ? " Inside each contig, all blocks have the same order and direction." : v.p.blocks > 1 ? " All blocks have the same order and direction." : "");
       }
     });
+    s.brief = perPair(views, [](const View& v) -> string {
+      switch (v.kind) {
+        case IDENTICAL: return "Yes, every base is the same.";
+        case SAME: return "Yes, the sequence is the same. Only the files are written differently.";
+        case COPIES: return "Not clear, because some pieces have several copies.";
+        case FAR: return !v.p.blocks ? "No region aligns." : v.high >= L::minAf ? "The aligned parts are too different to say." : "No, only a small part aligns.";
+        case INSIDE: return "Genome " + string(1, v.more) + " matches a part of genome " + v.less + ".";
+        case PARTLY: return "Only in part. Less than " + number(100 * L::speciesAf) + "% of genome " + string(1, v.less) + " aligns.";
+        default: return v.rearranged ? "Mostly. " + many(v.rearranged, "block") + choose(v.rearranged, " is", " are") + " inverted or in another place"
+            + (v.rearranged > v.turned.count ? ", " + number(v.rearranged - v.turned.count) + " of them below 50 bases." : ".")   // step 5 counts only the others
+          : v.drafts() ? "Yes, inside each contig." : v.p.blocks > 1 ? "Yes, all blocks have the same order and direction." : "Yes, all aligned bases are in one block.";
+      }
+    });
+    s.openBrief = allEqual ? CORRECT : anyOpen ? "How many bases inside the blocks are different, and where are they?" : "Can we still compare the proteins?";
     s.open = allEqual ? string(anyReads ? "Are the files correct? Two equal files can contain the same error." : "Are the files correct and complete? Two equal files can contain the same error, and both can miss the same plasmid.") : perPair(views, [](const View& v) -> string {
       if (v.equal()) return "Nothing is open: the sequences are the same.";
       if (v.open()) return "Bases inside an aligned block can still be different. How many are different, and where are they?";
@@ -695,11 +831,10 @@ struct Chain {
   static string layoutText(const View& v) {
     int turned = 0, start = 0;
     for (const Note& n : v.p.notes) (n.code == "reverse_strand" ? turned : start)++;
-    const bool single = v.a.contigs.size() == 1 && v.b.contigs.size() == 1;
-    string out;
-    if (turned) out += single ? " The two files are written from opposite strands." : " " + many(turned, "pair") + " of contigs" + choose(turned, " is", " are") + " written from opposite strands.";
-    if (start) out += single ? " The two files begin at different points of the genome." : " " + many(start, "pair") + " of contigs" + choose(start, " begins", " begin") + " at different points.";
-    return out;
+    if (!turned && !start) return "";
+    if (!v.drafts()) return string(" The two files ") + (!start ? "are written from opposite strands." : turned ? "begin at different points, on opposite strands." : "begin at different points of the genome.");
+    return " " + (turned ? many(turned, "pair") + " of contigs" + choose(turned, " is", " are") + " written from opposite strands" : "") + (turned && start ? ", and " : "")
+      + (start ? many(start, "pair") + (turned ? "" : " of contigs") + choose(start, " begins", " begin") + " at different points" : "") + ".";
   }
 
   // Steps 4, 5 and 6 need an alignment with differences. Otherwise they are not needed, or not possible.
@@ -710,6 +845,8 @@ struct Chain {
       s.because = "This step is not needed. Level 3 showed that the sequences are the same.";
       s.seen = seenPairs(views, [&](const View&) { return string("0 ") + what + "."; });
       s.means = "There is no difference to describe.";
+      s.brief = "No difference. The sequences are the same.";
+      s.openBrief = CORRECT;
     } else {
       s.because = first ? perPair(views, [](const View& v) -> string {
         return v.equal() ? "This step is not needed. The sequences are the same." : v.kind == COPIES ? "This step is not possible. A part of the sequence has several copies, so a base has no certain partner."
@@ -717,9 +854,14 @@ struct Chain {
       }) : "This step is not possible, for the same reason as level 4.";
       s.seen = seenPairs(views, [&](const View& v) { return notCounted(v, what); });
       s.means = "We give no number here. Most bases have no certain partner, so a number would mislead.";
-      s.open = "Can the proteins still be compared?";
+      s.open = s.openBrief = "Can we still compare the proteins?";
+      s.brief = perPair(views, [](const View& v) { return notCountedBrief(v); });
     }
     return true;
+  }
+  static string notCountedBrief(const View& v) {         // for a pair without a list of differences
+    return v.equal() ? "No difference." : v.kind == COPIES ? "Not counted, because some pieces have several copies." : !v.p.blocks ? "Not counted, because no region aligns."
+      : v.high >= L::minAf ? "Not counted, because the identity is too low." : "Not counted, because too little aligns.";
   }
   static string notCounted(const View& v, const char* what) { return v.equal() ? string("0 ") + what + ". The sequences are the same." : v.kind == COPIES ? "Not counted: a part of the sequence has several copies." : !v.p.blocks ? "Not counted: no region aligns." : "Not counted: " + alignedText(v) + (v.p.alignedIdentity ? ", with an identity of " + similarityText(*v.p.alignedIdentity) : "") + "."; }
 
@@ -732,6 +874,9 @@ struct Chain {
       const i64 compared = i64(v.p.total.matches) + v.p.total.mismatches;
       string out = many(v.p.total.mismatches, "SNP") + " in " + many(compared, "aligned base") + ". ANI " + similarityText(*v.p.ani) + ".";
       if (v.p.total.unknownPairs) out += " " + many(v.p.total.unknownPairs, "aligned position") + choose(v.p.total.unknownPairs, " has", " have") + " an unknown letter (N).";
+      Texts rest;
+      for (const int side : {0, 1}) if (v.alone(side)) rest.push_back(many(v.alone(side), "base") + " of " + v.letter(side));
+      if (!rest.empty()) out += " " + joined(rest) + choose(v.alone(0) + v.alone(1), " has", " have") + " no partner.";
       if (!v.p.total.mismatches || !v.spread.windows) return out;
       const string windows = many(v.spread.windows, "window") + " of " + withCommas(v.p.windows.size) + " bases";
       out += v.spread.empty ? " " + withCommas(v.spread.empty) + " of " + windows + choose(v.spread.empty, " has", " have") + " no SNP" : " All " + windows + " have SNPs";
@@ -744,20 +889,27 @@ struct Chain {
       if (v.equal()) return "No base is different.";
       if (!v.open()) return "";
       if (!v.p.total.mismatches) return string("All aligned bases are the same.") + (v.p.total.unknownPairs ? " But the files are not identical, because they have unknown letters (N) at different places." : "");
-      const string pattern = !v.spread.testable ? " There are too few SNPs or windows to test if they are clustered." : v.spread.dense ? " In " + many(v.spread.dense, "window") + " there are more SNPs than chance allows. So the SNPs are clustered there." : " No window has more SNPs than chance allows.";
+      const string pattern = !v.spread.testable ? " There are too few SNPs or windows to test if they are clustered." : v.spread.dense ? string(v.spread.dense == 1 ? " One window has" : " Some windows have") + " more SNPs than chance allows. So the SNPs are clustered there." : " No window has more SNPs than chance allows.";
       return limitText(v, "The ANI", false) + pattern;
     });
     s.open = perPair(views, [](const View& v) -> string {
       if (!v.open()) return "";
-      const i64 first = v.alone(0), second = v.alone(1);
-      if (!first && !second) return v.rearranged ? "Every base has a partner, but some blocks are turned or moved. How large are they?" : v.differences() ? "Every base has a partner. Which bases changed, and how certain is each change?" : v.p.total.unknownPairs ? "Which bases stand at the places with an unknown letter? The files cannot show this." : "What is different then? The files are not equal.";
-      return "The ANI and the SNPs describe only the aligned bases. " + withCommas(first) + choose(first, " base", " bases") + " of " + v.p.first + " and " + withCommas(second) + choose(second, " base", " bases") + " of " + v.p.second + " have no partner. What are they?";
+      if (v.alone(0) || v.alone(1)) return "The ANI and the SNPs describe only the aligned bases. Other bases have no partner. What are they?";
+      return v.rearranged ? "Every base has a partner, but some blocks are turned or moved. How large are they?" : v.differences() ? "Every base has a partner. Which bases changed, and how certain is each change?" : v.p.total.unknownPairs ? "Which bases stand at the places with an unknown letter? The files cannot show this." : "What is different then? The files are not equal.";
     });
+    s.brief = perPair(views, [](const View& v) -> string {
+      if (!v.open()) return notCountedBrief(v);
+      if (!v.p.total.mismatches) return "No aligned base is different.";
+      return many(v.p.total.mismatches, "SNP") + " (ANI " + similarityText(*v.p.ani) + ")." + (!v.spread.testable ? " Too few to see a pattern." : v.spread.dense ? " Some are in clusters." : " They are not clustered.");
+    });
+    const auto any = [&](auto&& test) { return std::any_of(views.begin(), views.end(), [&](const View& v) { return v.open() && test(v); }); };
+    s.openBrief = any([](const View& v) { return v.alone(0) || v.alone(1); }) ? "Some bases have no partner. What are they?" : any([](const View& v) { return v.rearranged > 0; }) ? "Some blocks are turned or moved. How large are they?"
+      : any([](const View& v) { return v.differences() > 0; }) ? "Which bases changed, and how certain is each change?" : any([](const View& v) { return v.p.total.unknownPairs > 0; }) ? "Which bases stand at the unknown letters (N)?" : "What is different then?";
   }
 
   string smallOpen() const {
-    return std::any_of(views.begin(), views.end(), [](const View& v) { return v.open() && v.differences(); }) ? "What are the small differences: which bases changed, and how certain is each one?"
-      : std::any_of(views.begin(), views.end(), [](const View& v) { return v.events() > 0; }) ? "No SNP and no small indel is left. Do the larger pieces change the proteins?" : "No SNP and no small indel is left. Are the proteins also the same?";
+    return std::any_of(views.begin(), views.end(), [](const View& v) { return v.open() && v.differences(); }) ? "Which bases changed, and how certain is each change?"
+      : std::any_of(views.begin(), views.end(), [](const View& v) { return v.events() > 0; }) ? "There is no small difference. Do the larger pieces change the proteins?" : "There is no small difference. Are the proteins also the same?";
   }
 
   void events() {
@@ -769,15 +921,18 @@ struct Chain {
       s.because = "This step is not needed. Every base has a partner, and no block is inverted or in another place.";
       s.seen = seenPairs(views, [&](const View& v) { return v.open() ? string("0 pieces.") : notCounted(v, "pieces"); });
       s.means = "No piece of the aligned genomes is extra, missing or moved.";
-      s.open = smallOpen();
+      s.open = s.openBrief = smallOpen();
+      s.brief = perPair(views, [](const View& v) -> string { return v.open() ? "None. Every base has a partner in the same order." : notCountedBrief(v); });
       return;
     }
-    s.because = "SNPs are changes of single bases. The bases without a partner can be small gaps, or whole pieces that one genome gained or lost. A piece can also move. The ANI shows none of this. So we sort these bases by size, and we look at the order of the blocks.";
+    s.because = "Bases without a partner can be short indels, or whole pieces that one genome gained or lost. A piece can also move. The ANI shows none of this. So we sort these bases by size, and we look at the order of the blocks.";
     s.seen = seenPairs(views, [&](const View& v) -> string {
       if (!v.open()) return notCounted(v, "pieces");
       Texts parts;
       for (const int side : {0, 1}) if (v.shorter[side].count) parts.push_back(many(v.shorter[side].bases, "base") + " of " + v.letter(side));
-      const string shorter = parts.empty() ? "" : " Shorter pieces outside the blocks: " + joined(parts) + ".";
+      Texts hidden;
+      for (const int side : {0, 1}) if (const Gaps& g = v.gaps(side); g.count) hidden.push_back(many(g.count, "piece") + " of " + v.letter(side) + " (" + many(g.bases, "base") + ")");
+      const string shorter = (parts.empty() ? "" : " Shorter pieces outside the blocks: " + joined(parts) + ".") + (hidden.empty() ? "" : " At gaps in an assembly, so not counted: " + joined(hidden) + ".");
       if (!v.events()) return "No piece of " + size + " bases or more is extra, missing or moved." + shorter;
       string out;
       for (const int side : {0, 1}) out += (side ? " " : "") + (v.only[side].count ? "Only in " + string(1, v.letter(side)) + ": " + many(v.only[side].count, "piece") + " (" + many(v.only[side].bases, "base") + ")." : "No piece is only in " + string(1, v.letter(side)) + ".");
@@ -789,15 +944,25 @@ struct Chain {
     });
     s.means = perPair(views, [&](const View& v) -> string {
       if (!v.open()) return "";
-      if (!v.events()) return string("As far as the files show, no larger piece was gained, lost or moved.") + (v.alone(0) || v.alone(1) ? " The bases without a partner are in small gaps, or in short pieces outside the blocks, for example at the end of a contig." : "");
+      const string hidden = v.gapPieces() ? " At a gap in an assembly, nobody can see if a piece is really extra or missing." : "";
+      if (!v.events()) return string("As far as the files show, no larger piece was gained, lost or moved.") + (v.lacks() ? " The bases without a partner are in short indels, or in short pieces outside the blocks, for example at the end of a contig." : "") + hidden;
       const i64 extra = v.only[0].bases + v.only[1].bases, snps = v.p.total.mismatches;
       string out = !extra ? "No larger piece is extra or missing." : extra > snps ? "More bases differ because of whole pieces than because of SNPs." : "Whole pieces have fewer bases than there are SNPs.";
       if (extra) out += " A comparison of two genomes does not show if one of them gained a piece, or if the other one lost it.";
       if (v.facing.count) out += " Where both genomes have other DNA, a piece was replaced, or it changed so much that it does not align.";
       if (v.turned.count) out += " Some DNA has another place or direction.";
-      return out;
+      return out + hidden;
     });
-    s.open = smallOpen();
+    s.brief = perPair(views, [](const View& v) -> string {
+      if (!v.open()) return notCountedBrief(v);
+      const i64 extra = i64(v.only[0].count) + v.only[1].count;
+      Texts parts;
+      if (extra) parts.push_back(many(extra, "extra piece"));
+      if (v.facing.count) parts.push_back(many(v.facing.count, "replaced piece"));
+      if (v.turned.count) parts.push_back(many(v.turned.count, "turned or moved block"));
+      return parts.empty() ? v.gapPieces() ? "None that is certain. The assembly has gaps." : "None of " + std::to_string(S::largeEvent) + " bases or more." : joined(parts) + ".";
+    });
+    s.open = s.openBrief = smallOpen();
   }
 
   void letters() {
@@ -809,18 +974,23 @@ struct Chain {
       s.because = "This step is not needed. There is no SNP, and no indel below " + size + " bases.";
       s.seen = seenPairs(views, [](const View& v) { return v.open() || v.equal() ? string("0 SNPs and small indels.") : notCounted(v, ""); });
       s.means = "There is no small difference to describe.";
-      s.open = "Are the proteins also the same?";
+      s.open = s.openBrief = "Are the proteins also the same?";
+      s.brief = perPair(views, [](const View& v) -> string { return v.open() ? "No SNP and no small indel." : notCountedBrief(v); });
       return;
     }
-    s.because = "Until now we only counted the small differences. A count does not show what changed, and an error in an assembly looks the same as a mutation. So we look at each difference.";
+    s.because = "Until now we only counted the small differences. A count does not show what changed, and an error in an assembly looks the same as a mutation. So we look at each difference. Three kinds of places are difficult: repeats, the ends of contigs, and runs of equal bases.";
     s.seen = seenPairs(views, [&](const View& v) -> string {
       if (!v.open()) return notCounted(v, "SNPs and indels");
       const i64 n = v.differences();
       string out = many(v.p.total.mismatches, "SNP");
       if (v.p.total.mismatches) out += ": " + many(v.p.transitions, "transition") + " and " + many(v.p.transversions, "transversion");
       out += ". " + many(v.small, "indel") + " below " + size + " bases.";
-      const string places = " in a difficult place (a repeat, the end of a contig, or a run of equal bases).";
-      if (n) out += !v.hard ? " No difference is" + places : v.hard == n ? string(n == 1 ? " It is" : " All of them are") + places : " " + withCommas(v.hard) + " of these " + many(n, "difference") + choose(v.hard, " is", " are") + places;
+      if (!v.hard) { if (n) out += " No difference is in a difficult place."; return out; }
+      Texts places;
+      if (v.inRepeats) places.push_back(withCommas(v.inRepeats) + " in repeats");
+      if (v.atEnds) places.push_back(withCommas(v.atEnds) + " near the end of a contig");
+      if (v.runs) places.push_back(withCommas(v.runs) + " in runs of equal bases");
+      out += " " + withCommas(v.hard) + " of these " + many(n, "difference") + choose(v.hard, " is", " are") + " in difficult places: " + joined(places) + "." + (v.inRepeats + v.atEnds + v.runs > v.hard ? " Some of them are in two kinds of places." : "");
       return out;
     });
     s.means = perPair(views, [](const View& v) -> string {
@@ -835,33 +1005,40 @@ struct Chain {
       else out += string(out.empty() ? "" : " ") + "Errors are possible at every place, but no difference is where they are most frequent.";
       return out;
     });
-    s.open = "Which of these changes are in genes, and do they change the proteins?";
+    s.brief = perPair(views, [](const View& v) -> string {
+      if (!v.open()) return notCountedBrief(v);
+      const i64 n = v.differences(), snps = v.p.total.mismatches;
+      if (!n) return "No SNP and no small indel.";
+      if (n >= R::forKinds) return string(2 * i64(v.p.transitions) > snps ? "Most SNPs are transitions. " : "") + (v.hard ? capital(percent(double(v.hard) / double(n))) + " of all changes are in difficult places." : "No change is in a difficult place.");
+      return joined([&] { Texts parts; if (snps) parts.push_back(many(snps, "SNP")); if (v.small) parts.push_back(many(v.small, "small indel")); return parts; }()) + ". "
+        + (!v.hard ? "None is" : v.hard == n ? n == 1 ? "It is" : "All are" : withCommas(v.hard) + choose(v.hard, " is", " are")) + " in " + (n == 1 || !v.hard || v.hard == 1 ? "a difficult place." : "difficult places.");
+    });
+    s.open = s.openBrief = "Which of these changes are in genes, and do they change the proteins?";
   }
 
   void proteins() {
     ChainStep& s = add("proteins", 7, "What happens to the proteins?");
     if (allEqual) { closedStep(s, "changes"); return; }
-    const auto inGenes = [](const View& v) { i64 n = 0; for (std::size_t e = SYNONYMOUS; e < EFFECTS; e++) n += v.p.byEffect[e]; return n; };
     const bool copies = std::any_of(views.begin(), views.end(), [](const View& v) { return v.kind == COPIES; });
     if (!anyOpen && copies) s.because = "The DNA cannot be aligned one to one. But a protein can be compared without its place in the genome. So we compare the predicted proteins.";
     else if (!anyOpen) s.because = "The DNA is too different to align. Proteins change more slowly than DNA, because many changes of a base keep the amino acid. So we compare the predicted proteins.";
     else {
-      Texts counts;
-      for (const View& v : views) if (v.open() && !v.d.variants.empty()) counts.push_back(withCommas(inGenes(v)) + " of " + many(i64(v.d.variants.size()), "SNP") + " and indels of all sizes" + (two ? "" : " (" + v.names() + ")"));
-      const bool pieces = std::any_of(views.begin(), views.end(), [](const View& v) { return v.events() > 0; });
-      s.because = counts.empty() && !pieces ? "No SNP, no indel and no larger piece is different. So the predicted proteins should also be the same. We test this."
-        : counts.empty() ? "No SNP and no indel was found, but genes can also be in the pieces that only one genome has. So we compare the predicted proteins."
-        : "Predicted genes contain " + joined(counts) + ". But a changed base does not always change the protein. So we look at the codons, and we compare the predicted proteins.";
+      const auto any = [&](auto&& test) { return std::any_of(views.begin(), views.end(), [&](const View& v) { return v.open() && test(v); }); };
+      const bool pieces = any([](const View& v) { return v.events() > 0; }), changes = any([](const View& v) { return v.changes > 0; }), inGenes = any([](const View& v) { return v.inGenes > 0; });
+      s.because = inGenes ? "Many proteins can be the same, because a changed base does not always change the protein. So we look at the codons, and we compare the predicted proteins."
+        : pieces ? string(changes ? "No SNP and no indel is in a predicted gene" : "No SNP and no indel was found") + ", but genes can also be in the larger pieces. So we compare the predicted proteins."
+        : string(changes ? "No SNP and no indel is in a predicted gene." : "No SNP, no indel and no larger piece is different.") + " So the predicted proteins should also be the same. We test this.";
     }
     s.seen = seenPairs(views, [](const View& v) -> string {
       if (v.equal()) return "All proteins are the same, because the DNA is the same.";
       string out = v.p.aai ? "AAI " + similarityText(*v.p.aai) + ", from " + many(v.p.proteinPairs, "pair") + " of proteins (" + percent(double(v.p.proteinPairs) / std::max(1, v.p.proteinsA)) + " of those of " + v.p.first + ", " + percent(double(v.p.proteinPairs) / std::max(1, v.p.proteinsB)) + " of those of " + v.p.second + ")."
         : v.p.proteinsA && v.p.proteinsB ? "No pair of matching proteins." : "No predicted proteins to compare.";
       if (!v.open()) return out;
+      if (v.changes) out += " " + withCommas(v.inGenes) + " of " + many(v.changes, "SNP") + " and indels" + choose(v.inGenes, " is", " are") + " in predicted genes.";
       if (v.coding) out += " " + withCommas(v.silent) + " of " + many(v.coding, "SNP") + " in genes" + choose(v.silent, " keeps", " keep") + " the amino acid" + (v.coding >= R::fewest && v.silentByChance > 0 ? " (" + percent(double(v.silent) / double(v.coding)) + ", by chance: about " + percent(v.silentByChance, 0) + ")." : ".");
-      const int stops = v.p.byEffect[STOP_GAINED], shifts = v.p.byEffect[FRAMESHIFT], cuts = v.p.byEffect[GENE_CUT];
+      const int stops = v.p.stopCodons, shifts = v.p.byEffect[FRAMESHIFT], cuts = v.p.byEffect[GENE_CUT];
       Texts broken;
-      if (stops) broken.push_back(many(stops, "SNP") + choose(stops, " makes", " make") + " a stop codon");
+      if (stops) broken.push_back(many(stops, "codon") + " became a stop codon");
       if (shifts) broken.push_back(many(shifts, "indel") + choose(shifts, " shifts", " shift") + " the reading frame");
       if (cuts) broken.push_back(many(cuts, "deletion") + choose(cuts, " cuts or removes", " cut or remove") + " a gene");
       return out + (broken.empty() ? "" : " In the genes of " + string(1, v.p.first) + ", " + joined(broken) + ".");
@@ -871,12 +1048,23 @@ struct Chain {
       if (!v.open()) return v.kind != COPIES ? aaiLimitText(v) : v.p.aai && *v.p.aai >= L::speciesAni ? "The matching proteins are the same, or nearly the same. This fits several copies of one sequence, not two different genomes." : "";
       string out;
       if (moreSilent(v)) out = "More SNPs keep the amino acid than chance alone would give. This is the usual result of natural selection, which removes many harmful changes.";
-      const int broken = v.p.byEffect[STOP_GAINED] + v.p.byEffect[FRAMESHIFT] + v.p.byEffect[GENE_CUT];
-      if (broken) out += string(out.empty() ? "" : " ") + "Some proteins may be shorter or broken in one of the two genomes, or these changes are errors in an assembly.";
-      if (!inGenes(v)) return "No SNP or indel is in a predicted gene.";
+      const int broken = v.broken();
+      if (broken) out += string(out.empty() ? "" : " ") + choose(broken, "One protein may be shorter or broken in one of the two genomes, or this change is an error in an assembly.", "Some proteins may be shorter or broken in one of the two genomes, or these changes are errors in an assembly.");
+      if (!v.inGenes) return "No SNP or indel is in a predicted gene.";
       if (!moreSilent(v)) out += string(out.empty() ? "" : " ") + (v.coding < R::fewest ? "The SNPs in genes are too few to see an effect of natural selection." : "The part of the SNPs that keeps the amino acid is not higher than chance alone gives.");
       return out + (broken ? "" : " No SNP or indel breaks a predicted gene.");
     });
+    s.brief = perPair(views, [](const View& v) -> string {
+      if (v.equal()) return "No protein is different.";
+      if (!v.p.aai) return "No pair of matching proteins was found.";
+      const string aai = "AAI " + similarityText(*v.p.aai) + ".";
+      if (!v.open()) return v.p.proteinShare < R::fewProteins ? "Only " + percent(v.p.proteinShare, 0) + " of the proteins have a partner (" + aai.substr(0, aai.size() - 1) + ")." : "The AAI of the matching proteins is " + similarityText(*v.p.aai) + ".";
+      if (!v.inGenes) return aai + " No SNP or indel is in a predicted gene.";
+      return aai + (v.coding >= R::fewest && 2 * v.silent > v.coding ? " Most SNPs in genes are synonymous." : "") + (!v.broken() ? " No gene is broken." : choose(v.broken(), " One gene may be broken.", " Some genes may be broken."));
+    });
+    const bool third = c.genomes.size() == 3 && !anyReads;       // then the next step asks for the odd one out
+    s.openBrief = !anyOpen && copies ? "Is the sequence repeated in the cell, or only in the file?" : third ? "Which of the three genomes is the unusual one?"
+      : anyOpen ? "Are the differences real, or are some of them errors in an assembly?" : "Are these the genomes that you wanted to compare?";
     s.open = anyOpen ? readsOpen() : copies ? "Is the sequence repeated in the cell, or only in the file? The read depth can show this." : "Are these the genomes that you wanted to compare? If yes, a tree of shared proteins is the next step.";
   }
 
@@ -923,6 +1111,13 @@ struct Chain {
       return out;
     });
     if (s.means.empty()) s.means = "The reads can only test differences between genomes that align. Here they show only how well each assembly fits its own reads.";
+    s.brief = perPair(views, [&](const View& v) -> string {
+      i64 tested = 0, wrong = 0, open = 0;
+      for (const auto& [label, j] : v.p.reads) { const i64 unsure = i64(j.mixed) + j.unclear; tested += i64(j.supported) + j.contradicted; wrong += j.contradicted; open += unsure; }
+      if (tested + open == 0) return v.equal() ? "There is no difference to test." : v.p.reads.empty() && v.open() ? "These two genomes have no reads." : "The reads have no difference to test.";
+      return wrong ? "At " + many(wrong, "place") + " they do not. " + choose(wrong, "This is probably an error", "These are probably errors") + " in an assembly." : !tested ? "The reads cannot decide." : open ? "Yes, but they cannot decide every place." : "Yes, at every difference.";
+    });
+    s.openBrief = c.genomes.size() == 3 && !allEqual ? "Which of the three genomes is the unusual one?" : allEqual ? "Do both files have the same systematic error?" : "What caused the real differences?";
     s.open = c.genomes.size() == 3 && !allEqual ? "Which of the three genomes is the unusual one?" : allEqual ? "Reads of another technology would be the best test for a systematic error." : "What caused the real differences? Two files and their reads do not show it.";
   }
 
@@ -930,20 +1125,24 @@ struct Chain {
     if (c.genomes.size() < 3) return;
     ChainStep& s = add("three", 0, "Which genome is the odd one out?");
     if (allEqual) { closedStep(s, "different positions"); return; }
-    s.because = "Until now we compared two genomes at a time. A pair shows that a base is different, but not in which genome it is unusual. A third genome can show this.";
+    s.because = "Two genomes show that a base is different, but not in which genome it is unusual. A third genome can show this.";
+    s.open = "What caused the differences? The next part lists the possible reasons.";
+    s.openBrief = "What caused the differences?";
     if (!c.three) {
       s.seen.push_back({"ABC", "There is no common list of positions, because not all three pairs align."});
       s.means = "3GZ cannot count which genome is the odd one out. Please compare the three pairs with each other.";
-      s.open = "What caused the differences? The next part lists the possible reasons.";
+      s.brief = "Not counted, because not all three pairs align.";
       return;
     }
     const Three& t = *c.three;
     const i64 all = i64(t.oddA) + t.oddB + t.oddC + t.allDiffer;
     s.seen.push_back({"ABC", many(t.core, "position") + " can be compared in all three genomes. Only these are counted here. " + (all ? "At " + many(all, "position") + " they do not agree. Only A is different at " + withCommas(t.oddA) + ", only B at " + withCommas(t.oddB) + ", only C at " + withCommas(t.oddC) + ", and all three at " + withCommas(t.allDiffer) + "." : "At all of them the three genomes have the same base.")});
     const char odd = oddOne(t);
-    s.means = !all ? "No genome is the odd one out in the shared part. The differences are in the DNA that not all three genomes share." : odd ? string("Genome ") + odd + " is the odd one out: more than half of these positions are different only in genome " + odd + "." : "No genome is the odd one out: no genome has more than half of these positions.";
-    if (all) s.means += " " + directionText(t, odd);
-    s.open = "What caused the differences? The next part lists the possible reasons.";
+    s.means = !all ? "No genome is the odd one out in the shared part. The differences are in the DNA that not all three genomes share."
+      : odd ? string("Genome ") + odd + " is the odd one out: at more than half of these positions, only " + odd + " is different. " + directionText(t, odd)
+      : "No genome is the odd one out, because no genome has more than half of these positions. So we cannot say in which genome a base changed.";
+    s.brief = !all ? "None. The shared part is the same in all three genomes." : odd ? string("Genome ") + odd + ". It alone is different at " + withCommas(odd == 'A' ? t.oddA : odd == 'B' ? t.oddB : t.oddC) + " of " + many(all, "position") + "."
+      : "None. No genome has more than half of the " + many(all, "position") + ".";
   }
 
   // The genome that alone has more than half of the positions, or 0.
@@ -955,18 +1154,14 @@ struct Chain {
 
   // Direction of change. If z separated from the other two first, then a base that only x has most simply changed on the way to x.
   string directionText(const Three& t, char odd) const {
-    if (!odd) return "So we cannot say in which genome a base changed. For this we need one genome that is clearly the most distant one.";
-    Texts parts;
-    char others[2] = {0, 0};
-    int n = 0;
-    for (const char label : {'A', 'B', 'C'}) if (label != odd) others[n++] = label;
-    for (const int i : {0, 1}) {
-      const int count = others[i] == 'A' ? t.oddA : others[i] == 'B' ? t.oddB : t.oddC;
-      if (count) parts.push_back(string(1, others[i]) + " changed at the " + many(count, "position") + " where only " + others[i] + " is different");
+    Texts changed, others;
+    for (const auto& [label, n] : {std::pair('A', t.oddA), std::pair('B', t.oddB), std::pair('C', t.oddC)}) if (label != odd) {
+      const string name(1, label);
+      others.push_back(name);
+      if (n) changed.push_back(name + " changed where only " + name + " is different");
     }
-    const int own = odd == 'A' ? t.oddA : odd == 'B' ? t.oddB : t.oddC;
-    return "Genomes " + string(1, others[0]) + " and " + others[1] + " are closer to each other than to " + odd + ". " + (parts.empty() ? "" : "If " + string(1, odd) + " separated first, the simplest explanation is: " + joined(parts, ", and ") + ". ")
-      + "At the " + many(own, "position") + " where only " + odd + " is different, we cannot say if " + odd + " changed, or the ancestor of " + others[0] + " and " + others[1] + ". An error in an assembly can look like a change.";
+    return (changed.empty() ? "" : "If " + string(1, odd) + " separated first, the simplest explanation is that " + joined(changed, ", and ") + ". ")
+      + "Where only " + odd + " is different, we cannot say if " + odd + " changed, or the ancestor of " + joined(others) + ". An error in an assembly looks the same.";
   }
 
   void answer(const string& headline, const std::vector<Reason>& reasons) {
@@ -994,7 +1189,15 @@ struct Chain {
 
 // ---------------------------------------------------------------- 5. the possible reasons
 
-struct Case { string status; Texts supports, against, missing; string check; };          // for one pair
+using Facts = std::vector<Fact>;
+struct Case { string status; Facts supports, against, missing; string check; };          // for one pair
+
+// The graph, table or section of the report that shows a fact: the id of its HTML element. The files report/*.js draw them.
+namespace see {
+constexpr const char *CALLS = "tab-calls", *LANDSCAPE = "tab-landscape", *WINDOWS = "fig-density", *PLACES = "fig-zones", *EFFECTS = "fig-effects", *PROTEINS = "fig-proteins",
+  *WORDS = "tab-kmers", *DOTPLOT = "fig-dotplot", *CONTIGS = "tab-partners", *MAP = "fig-map", *EVENTS = "events", *PIECES = "tab-events", *SIZES = "fig-sizes", *LEDGER = "fig-ledger",
+  *READS = "fig-evidence", *READ_NUMBERS = "tab-reads", *DEPTH = "tab-contigdepth", *NOWHERE = "";
+}
 
 struct ReasonRule { const char *id, *title; Case (*test)(const View&, const Comparison&); };
 
@@ -1008,43 +1211,46 @@ string notAligned(const View& v) {
   return (v.kind == COPIES ? "A part of the sequence has several copies, without a certain partner." : v.p.blocks ? "Only " + alignedText(v) + "." : "No region aligns.") + " So 3GZ has no list of differences that could test this.";
 }
 
+Fact notAlignedFact(const View& v) { return {notAligned(v), v.kind == COPIES ? see::WORDS : see::DOTPLOT}; }
+
 Case assemblyError(const View& v, const Comparison& c) {
   Case out;
-  if (!v.open()) return {"not_tested", {}, {}, {notAligned(v)}, "Check each assembly with its own reads."};
+  if (!v.open()) return {"not_tested", {}, {}, {notAlignedFact(v)}, "Check each assembly with its own reads."};
   const i64 compared = i64(v.p.total.matches) + v.p.total.mismatches, n = v.differences();
   const string proposal = "Two assemblies of the same cells almost always have an ANI above " + STRAIN + " (" + cite("rodriguez2024") + ").";
   const bool few = *v.p.ani >= R::nearStrain;
-  if (n && *v.p.ani >= L::strainAni) out.supports.push_back("There " + string(choose(n, "is ", "are ")) + many(n, "small difference") + " in " + withCommas(compared) + " aligned bases. " + proposal + " So errors alone could explain a number like this.");
+  if (n && *v.p.ani >= L::strainAni) out.supports.push_back({"There " + string(choose(n, "is ", "are ")) + many(n, "small difference") + " in " + withCommas(compared) + " aligned bases. " + proposal + " So errors alone could explain a number like this.", see::CALLS});
   else if (n) {
-    if (few) out.supports.push_back("There are only " + withCommas(n) + " small differences. Some of them can be errors, because most assemblies contain a few.");
+    if (few) out.supports.push_back({"There are only " + withCommas(n) + " small differences. Some of them can be errors, because most assemblies contain a few.", see::CALLS});
     const i64 snps = std::max(1, v.p.total.mismatches);
-    out.against.push_back("There is 1 SNP in " + withCommas((compared + snps / 2) / snps) + " aligned bases. " + proposal + (few ? " This pair is below this value." : " So errors can explain only a small part of these SNPs."));
+    out.against.push_back({"There is 1 SNP in " + withCommas((compared + snps / 2) / snps) + " aligned bases. " + proposal + (few ? " This pair is below this value." : " So errors can explain only a small part of these SNPs."), see::LANDSCAPE});
   }
-  if (v.runs && double(v.runs) > v.inRuns * double(v.small)) out.supports.push_back(withCommas(v.runs) + " of " + many(v.small, "indel") + " below " + std::to_string(S::largeEvent) + " bases" + choose(v.runs, " is", " are") + " in a run of " + std::to_string(S::homopolymer) + " or more equal bases. Such runs are only " + percent(v.inRuns) + " of genome " + v.p.first + ". Sequencing machines often count these bases wrongly, but real mutations are also frequent there.");
+  if (v.runs && double(v.runs) > v.inRuns * double(v.small)) out.supports.push_back({withCommas(v.runs) + " of " + many(v.small, "indel") + " below " + std::to_string(S::largeEvent) + " bases" + choose(v.runs, " is", " are") + " in a run of " + std::to_string(S::homopolymer) + " or more equal bases. Such runs are only " + percent(v.inRuns) + " of the genome. Sequencing machines often count these bases wrongly, but real mutations are also frequent there.", see::PLACES});
   if (n) {
     const bool part = double(v.hard) >= R::smallPart * double(n);
     const string places = " in a repeat, near the end of a contig, or in a run of equal bases. Errors are most frequent there.";
-    if (!v.hard) out.against.push_back("No small difference is" + places);
-    else (part ? out.supports : out.against).push_back((part ? "" : "Only ") + withCommas(v.hard) + " of " + many(n, "small difference") + choose(v.hard, " is", " are") + places);
+    if (!v.hard) out.against.push_back({"No small difference is" + places, see::PLACES});
+    else (part ? out.supports : out.against).push_back({(part ? "" : "Only ") + withCommas(v.hard) + " of " + many(n, "small difference") + choose(v.hard, " is", " are") + places, see::PLACES});
   }
   const int missing = v.whole[0].count + v.whole[1].count, extra = v.only[0].count + v.only[1].count;
-  if (missing) out.supports.push_back(many(missing, "whole contig") + choose(missing, " is", " are") + " in one file only. An assembly can miss a small plasmid, or contain a contig that does not belong to the genome.");
-  else if (!n && extra) out.supports.push_back("No single base is different, but " + many(extra, "piece") + choose(extra, " is", " are") + " in one file only. An assembly can miss a repeat, or contain the same sequence two times.");
-  if (v.turned.count) out.supports.push_back(many(v.turned.count, "block") + choose(v.turned.count, " is", " are") + " inverted or in another place. An assembly that joins two copies of a repeat in a wrong way looks the same.");
-  if (!n && !extra && !v.turned.count && !v.p.total.unknownPairs) out.supports.push_back("Only a few bases have no partner. Errors near the end of a contig look the same.");
-  if (v.p.total.unknownPairs) out.supports.push_back("At " + many(v.p.total.unknownPairs, "aligned position") + " a file has an unknown letter (N). There the assembly could not decide the base.");
-  if (moreSilent(v)) out.against.push_back(percent(double(v.silent) / double(v.coding)) + " of the " + many(v.coding, "SNP") + " in genes keep the amino acid. By chance it would be about " + percent(v.silentByChance, 0) + ". Errors do not know the genetic code.");
+  if (missing) out.supports.push_back({many(missing, "whole contig") + choose(missing, " is", " are") + " in one file only. An assembly can miss a small plasmid, or contain a contig that does not belong to the genome.", see::PIECES});
+  else if (!n && extra) out.supports.push_back({"No single base is different, but " + many(extra, "piece") + choose(extra, " is", " are") + " in one file only. An assembly can miss a repeat, or contain the same sequence two times.", see::PIECES});
+  if (v.turned.count) out.supports.push_back({many(v.turned.count, "block") + choose(v.turned.count, " is", " are") + " inverted or in another place. An assembly that joins two copies of a repeat in a wrong way looks the same.", see::MAP});
+  if (!n && !extra && !v.turned.count && v.lacks()) out.supports.push_back({"Only a few bases have no partner. Errors near the end of a contig look the same.", see::LEDGER});
+  if (v.p.total.unknownPairs) out.supports.push_back({"At " + many(v.p.total.unknownPairs, "aligned position") + " a file has an unknown letter (N). There the assembly could not decide the base.", see::LEDGER});
+  if (v.gapPieces()) out.supports.push_back({many(v.gapPieces(), "piece") + choose(v.gapPieces(), " stands", " stand") + " at a gap in an assembly (" + std::to_string(S::unknownRun) + " or more unknown letters). We do not count " + choose(v.gapPieces(), "it as a difference.", "them as differences."), see::LEDGER});
+  if (moreSilent(v)) out.against.push_back({percent(double(v.silent) / double(v.coding)) + " of the SNPs in genes keep the amino acid. By chance it would be about " + percent(v.silentByChance, 0) + ". Errors do not know the genetic code.", see::EFFECTS});
   bool contradicted = false;
   for (const auto& [label, j] : v.p.reads) {
     const i64 tested = i64(j.supported) + j.contradicted + j.mixed + j.unclear;
     if (!tested) continue;
-    if (j.contradicted) { contradicted = true; out.supports.push_back("At " + withCommas(j.contradicted) + " of " + many(tested, "difference") + " the reads of genome " + label + " show the other base, not the base of their own assembly."); }
-    if (j.supported) out.against.push_back("At " + withCommas(j.supported) + " of " + many(tested, "difference") + " the reads of genome " + string(1, label) + " show the base of their own assembly.");
+    if (j.contradicted) { contradicted = true; out.supports.push_back({"At " + withCommas(j.contradicted) + " of " + many(tested, "difference") + " the reads of genome " + label + " show the other base, not the base of their own assembly.", see::READS}); }
+    if (j.supported) out.against.push_back({"At " + withCommas(j.supported) + " of " + many(tested, "difference") + " the reads of genome " + string(1, label) + " show the base of their own assembly.", see::READS});
   }
   Texts without;
   for (const char label : {v.p.first, v.p.second}) if (!hasReads(c, label)) without.push_back(string(1, label));
-  if (!without.empty()) out.missing.push_back("There are no reads of genome " + joined(without, " or ") + ". Without reads, no single difference is confirmed.");
-  if (without.size() < 2) out.missing.push_back("Reads can repeat the systematic errors of their own technology.");
+  if (!without.empty()) out.missing.push_back({(without.size() == 2 ? string("There are no reads of these two genomes.") : "There are no reads of genome " + without[0] + ".") + " Without reads, no single difference is confirmed.", see::NOWHERE});
+  if (without.size() < 2) out.missing.push_back({"Reads can repeat the systematic errors of their own technology.", see::NOWHERE});
   out.status = contradicted ? "supported" : v.confirmed() ? "unlikely" : few || !n ? "possible" : "unlikely";
   out.check = without.empty() ? "Check the differences with reads of a second technology." : "Give 3GZ the FASTQ files of the same samples. Reads of two technologies are the best test.";
   return out;
@@ -1053,36 +1259,36 @@ Case assemblyError(const View& v, const Comparison& c) {
 Case assemblyChoice(const View& v, const Comparison&) {
   Case out;
   out.check = "Rotate both genomes to the same start, for example the gene dnaA, and compare them again.";
-  if (v.cut()) return {"supported", {"Every base has an equal partner, in the same order. Only the contigs end at other places."}, {}, {}, "Compare the ends of the contigs with long reads."};
-  if (v.kind == SAME) return {"supported", {"The sequences are the same if we ignore the start point, the strand and the order of the contigs."}, {}, {}, out.check};
-  if (!v.open()) return {"not_tested", {}, {}, {notAligned(v)}, out.check};
+  if (v.cut()) return {"supported", {{"Every base has an equal partner, in the same order. Only the contigs end at other places.", see::CONTIGS}}, {}, {}, "Compare the ends of the contigs with long reads."};
+  if (v.kind == SAME) return {"supported", {{"The sequences are the same if we ignore the start point, the strand and the order of the contigs.", see::DOTPLOT}}, {}, {}, out.check};
+  if (!v.open()) return {"not_tested", {}, {}, {notAlignedFact(v)}, out.check};
   const string layout = Chain::layoutText(v);
   std::set<int> usedA, usedB;                            // contigs that hold aligned sequence
   for (const Block& x : v.d.blocks) { usedA.insert(x.contigA); usedB.insert(x.contigB); }
   const std::size_t contigsA = usedA.size(), contigsB = usedB.size();
-  if (!layout.empty()) out.supports.push_back(layout.substr(1));
-  else out.against.push_back("We found no other start point and no other strand for the main contigs.");
-  if (v.edge.count) out.supports.push_back(many(v.edge.count, "piece") + " without a partner" + choose(v.edge.count, " is", " are") + " at the end of a contig (" + many(v.edge.bases, "base") + ").");
-  if (contigsA != contigsB) out.supports.push_back("The aligned sequence is in " + many(i64(contigsA), "contig") + " of genome " + v.p.first + ", and in " + many(i64(contigsB), "contig") + " of genome " + v.p.second + ".");
-  if (v.p.total.mismatches) out.against.push_back("A choice like this does not change a base. So it cannot explain the " + many(v.p.total.mismatches, "SNP") + ".");
+  if (!layout.empty()) out.supports.push_back({layout.substr(1), see::DOTPLOT});
+  else out.against.push_back({"We found no other start point and no other strand for the main contigs.", see::DOTPLOT});
+  if (v.edge.count) out.supports.push_back({many(v.edge.count, "piece") + " without a partner" + choose(v.edge.count, " is", " are") + " at the end of a contig (" + many(v.edge.bases, "base") + ").", see::PIECES});
+  if (contigsA != contigsB) out.supports.push_back({"The aligned sequence is in " + many(i64(contigsA), "contig") + " of genome " + v.p.first + ", and in " + many(i64(contigsB), "contig") + " of genome " + v.p.second + ".", see::CONTIGS});
+  if (v.p.total.mismatches) out.against.push_back({"There " + string(choose(v.p.total.mismatches, "is ", "are ")) + many(v.p.total.mismatches, "SNP") + ". A choice like this does not change a base, so it cannot explain them.", see::LANDSCAPE});
   out.status = !layout.empty() ? "supported" : v.edge.count || contigsA != contigsB ? "possible" : "unlikely";
-  if (out.status == "possible") out.missing.push_back("A FASTA file does not show how the contigs are connected.");
+  if (out.status == "possible") out.missing.push_back({"A FASTA file does not show how the contigs are connected.", see::NOWHERE});
   return out;
 }
 
 Case repeatCopies(const View& v, const Comparison&) {
   Case out;
   out.check = "Compare the read depth of the repeat with the depth of the whole genome. Long reads that are longer than the repeat are the best test.";
-  if (v.kind == COPIES) return {"supported", {copiesText(v)}, {}, {"3GZ cannot say if the copies are in the cell or only in the file."}, "Look for the same contig two times in the file. " + out.check};
-  if (!v.open()) return {"not_tested", {}, {}, {notAligned(v)}, out.check};
+  if (v.kind == COPIES) return {"supported", {{copiesText(v), see::WORDS}}, {}, {{"3GZ cannot say if the copies are in the cell or only in the file.", see::NOWHERE}}, "Look for the same contig two times in the file. " + out.check};
+  if (!v.open()) return {"not_tested", {}, {}, {notAlignedFact(v)}, out.check};
   Tally copies;
   int all = 0, longest = 0;
   for (const Piece& x : v.pieces) if (x.unknown < 0.5) { all++; if (x.copy()) { copies.add(x.length); longest = std::max(longest, x.length); } }
   if (copies.count) {
-    out.supports.push_back(withCommas(copies.count) + " of " + many(all, "extra piece") + " (" + many(copies.bases, "base") + ")" + choose(copies.count, " is", " are") + " also in the other genome, but at another place (" + number(100 * S::copyShare) + "% or more of the 21-mers). The longest one has " + many(longest, "base") + ".");
-    if (longest < R::mobileShort) out.against.push_back("These pieces are shorter than most mobile elements and genes.");
-    out.missing.push_back("A mobile element, a piece that moved, and a repeat that the assembly joined into one copy look the same here.");
-  } else out.against.push_back(all ? (all == 1 ? string("The extra piece has") : "None of the " + many(all, "extra piece") + " has") + (all == 1 ? " no copy" : " a copy") + " at another place in the other genome." : "There is no extra piece of " + std::to_string(S::largeEvent) + " bases or more.");
+    out.supports.push_back({withCommas(copies.count) + " of " + many(all, "extra piece") + " (" + many(copies.bases, "base") + ")" + choose(copies.count, " is", " are") + " also in the other genome, but at another place (" + number(100 * S::copyShare) + "% or more of the 21-mers). The longest one has " + many(longest, "base") + ".", see::PIECES});
+    if (longest < R::mobileShort) out.against.push_back({"These pieces are shorter than most mobile elements and genes.", see::SIZES});
+    out.missing.push_back({"A mobile element, a piece that moved, and a repeat that the assembly joined into one copy look the same here.", see::NOWHERE});
+  } else out.against.push_back({all ? (all == 1 ? string("The extra piece has") : "None of the " + many(all, "extra piece") + " has") + (all == 1 ? " no copy" : " a copy") + " at another place in the other genome." : "There is no extra piece of " + std::to_string(S::largeEvent) + " bases or more.", all ? see::PIECES : see::EVENTS});
   out.status = longest >= R::mobileShort ? "supported" : copies.count ? "possible" : "unlikely";
   return out;
 }
@@ -1090,17 +1296,17 @@ Case repeatCopies(const View& v, const Comparison&) {
 Case mobileElement(const View& v, const Comparison&) {
   Case out;
   out.check = "Search these pieces in the ISfinder database, and look for a transposase gene.";
-  if (!v.open()) return {"not_tested", {}, {}, {notAligned(v)}, out.check};
+  if (!v.open()) return {"not_tested", {}, {}, {notAlignedFact(v)}, out.check};
   const string range = withCommas(R::mobileShort) + " to " + withCommas(R::mobileLong) + " bases";
   int size = 0, again = 0, best = 0;
   std::map<std::pair<int, int>, int> families;
   for (const Piece& x : v.pieces) if (x.mobileSize()) { size++; if (x.again()) { again++; best = std::max(best, ++families[{x.side, x.family}]); } }
-  if (!size) return {"unlikely", {}, {"No extra piece has " + range + ", the usual size of an insertion sequence (" + cite("mahillon1998") + ")."}, {}, out.check};
-  out.supports.push_back(many(size, "extra piece") + choose(size, " has ", " have ") + range + ", the usual size of an insertion sequence (" + cite("mahillon1998") + ").");
-  if (again) out.supports.push_back((size == 1 ? string("It") : again == size ? string("All of them") : withCommas(again) + " of them") + choose(again, " occurs", " occur") + " again in the same genome.");
-  else out.against.push_back(string(choose(size, "It does not occur", "None of them occurs")) + " again in the same genome. Insertion sequences often have several copies.");
-  if (best > 1) out.supports.push_back("One of these sequences is an extra piece at " + std::to_string(best) + " different places. This is what a mobile element does.");
-  out.missing.push_back("3GZ does not know what the genes do, so it did not look for a transposase.");
+  if (!size) return {"unlikely", {}, {{"No extra piece has " + range + ", the usual size of an insertion sequence (" + cite("mahillon1998") + ").", v.pieces.empty() ? see::EVENTS : see::SIZES}}, {}, out.check};
+  out.supports.push_back({many(size, "extra piece") + choose(size, " has ", " have ") + range + ", the usual size of an insertion sequence (" + cite("mahillon1998") + ").", see::SIZES});
+  if (again) out.supports.push_back({(size == 1 ? string("It") : again == size ? string("All of them") : withCommas(again) + " of them") + choose(again, " occurs", " occur") + " again in the same genome.", see::PIECES});
+  else out.against.push_back({string(choose(size, "It does not occur", "None of them occurs")) + " again in the same genome. Insertion sequences often have several copies.", see::PIECES});
+  if (best > 1) out.supports.push_back({"One of these sequences is an extra piece at " + std::to_string(best) + " different places. This is what a mobile element does.", see::PIECES});
+  out.missing.push_back({"3GZ does not know what the genes do, so it did not look for a transposase.", see::NOWHERE});
   out.status = best > 1 ? "supported" : "possible";
   return out;
 }
@@ -1108,7 +1314,7 @@ Case mobileElement(const View& v, const Comparison&) {
 Case plasmidOrPhage(const View& v, const Comparison& c) {
   Case out;
   out.check = "Annotate the pieces, and look for plasmid genes, phage genes and an integrase. A third, more distant genome can show if a piece was gained or lost.";
-  if (!v.open()) return {"not_tested", {}, {}, {notAligned(v)}, out.check};
+  if (!v.open()) return {"not_tested", {}, {}, {notAlignedFact(v)}, out.check};
   Tally whole, large;
   int genes = 0;
   const Piece* longest = nullptr;
@@ -1118,17 +1324,17 @@ Case plasmidOrPhage(const View& v, const Comparison& c) {
     genes += x.genes;
     if (!longest || x.length > longest->length) longest = &x;
   }
-  if (!longest && !v.facingLarge.count) return {"unlikely", {}, {"No whole contig, and no piece of " + withCommas(R::largePiece) + " bases or more, is in one genome only, without a copy in the other one."}, {}, out.check};
-  if (whole.count) out.supports.push_back(many(whole.count, "whole contig") + choose(whole.count, " has", " have") + " no partner in the other genome (" + many(whole.bases, "base") + ").");
-  if (large.count) out.supports.push_back(many(large.count, "piece") + " of " + withCommas(R::largePiece) + " bases or more" + choose(large.count, " is", " are") + " in one genome only (" + many(large.bases, "base") + ", with " + many(genes, "predicted gene") + ").");
-  if (v.facingLarge.count) out.supports.push_back("At " + many(v.facingLarge.count, "place") + " the two genomes have different DNA over " + withCommas(R::largePiece) + " bases or more. One piece can have replaced the other.");
+  if (!longest && !v.facingLarge.count) return {"unlikely", {}, {{"No whole contig, and no piece of " + withCommas(R::largePiece) + " bases or more, is in one genome only, without a copy in the other one.", v.pieces.empty() ? see::EVENTS : see::PIECES}}, {}, out.check};
+  if (whole.count) out.supports.push_back({many(whole.count, "whole contig") + choose(whole.count, " has", " have") + " no partner in the other genome (" + many(whole.bases, "base") + ").", see::PIECES});
+  if (large.count) out.supports.push_back({many(large.count, "piece") + " of " + withCommas(R::largePiece) + " bases or more" + choose(large.count, " is", " are") + " in one genome only (" + many(large.bases, "base") + ", with " + many(genes, "predicted gene") + ").", see::PIECES});
+  if (v.facingLarge.count) out.supports.push_back({"At " + many(v.facingLarge.count, "place") + " the two genomes have different DNA over " + withCommas(R::largePiece) + " bases or more. One piece can have replaced the other.", see::PIECES});
   if (longest) {
     const Genome& home = longest->side ? v.b : v.a;
     int gc = 0, known = 0;
     for (int p = longest->start; p < longest->start + longest->length; p++) if (home.seq[std::size_t(p)] < 4) { known++; gc += home.seq[std::size_t(p)] == 1 || home.seq[std::size_t(p)] == 2; }
     if (known && home.known) {
       const double own = 100 * double(gc) / known, all = 100 * double(home.count[1] + home.count[2]) / home.known;
-      (std::abs(own - all) > R::gcGap ? out.supports : out.against).push_back((whole.count + large.count == 1 ? string("This piece has") : "The longest one has " + many(longest->length, "base") + " and") + " a GC content of " + fixed(own, 1) + "%. Genome " + home.label + " has " + fixed(all, 1) + "%.");
+      (std::abs(own - all) > R::gcGap ? out.supports : out.against).push_back({(whole.count + large.count == 1 ? string("This piece has") : "The longest one has " + many(longest->length, "base") + " and") + " a GC content of " + fixed(own, 1) + "%. Its whole genome has " + fixed(all, 1) + "%.", see::PIECES});
     }
   }
   for (const Piece& x : v.pieces) if (x.whole) {         // a plasmid often has more copies in each cell than the chromosome
@@ -1137,9 +1343,9 @@ Case plasmidOrPhage(const View& v, const Comparison& c) {
     const std::size_t contig = std::size_t(g.contigAt(x.start));
     if (!r || contig >= r->contigDepth.size() || !r->contigDepth[contig] || r->kmerDepth <= 0) continue;
     const double ratio = *r->contigDepth[contig] / r->kmerDepth;
-    if (ratio >= R::deeper) { out.supports.push_back("The reads cover a whole contig of genome " + string(1, g.label) + " " + fixed(ratio, 1) + " times deeper than the genome. A plasmid can have several copies in each cell."); break; }
+    if (ratio >= R::deeper) { out.supports.push_back({"The reads cover a whole contig of genome " + string(1, g.label) + " " + fixed(ratio, 1) + " times deeper than the genome. A plasmid can have several copies in each cell.", g.contigs.size() > 1 ? see::DEPTH : see::READ_NUMBERS}); break; }
   }
-  out.missing.push_back("3GZ does not know what the genes do. A FASTA file does not say if a contig is a plasmid, and two genomes do not show if a piece was gained or lost.");
+  out.missing.push_back({"3GZ does not know what the genes do. A FASTA file does not say if a contig is a plasmid, and two genomes do not show if a piece was gained or lost.", see::NOWHERE});
   out.status = "possible";
   return out;
 }
@@ -1147,22 +1353,22 @@ Case plasmidOrPhage(const View& v, const Comparison& c) {
 Case recombination(const View& v, const Comparison&) {
   Case out;
   out.check = "Compare more genomes of the species with a recombination tool, for example Gubbins (" + cite("croucher2015") + ") or ClonalFrameML.";
-  if (!v.open()) return {"not_tested", {}, {}, {notAligned(v)}, out.check};
-  if (!v.p.total.mismatches) return {"unlikely", {}, {"There is no SNP. DNA from another strain usually brings many SNPs."}, {}, out.check};
-  if (!v.spread.testable) return {"not_tested", {}, {}, {many(v.spread.snps, "SNP") + " in " + many(v.spread.windows, "window") + " are too few to test for clusters (we need " + std::to_string(R::fewest) + " of each)."}, out.check};
-  if (v.kind == DISTANT) return {"not_tested", {}, {}, {"Below " + number(L::lettersAni) + "% identity, genes with slow and fast change make strong clusters without recombination."}, out.check};
+  if (!v.open()) return {"not_tested", {}, {}, {notAlignedFact(v)}, out.check};
+  if (!v.p.total.mismatches) return {"unlikely", {}, {{"There is no SNP. DNA from another strain usually brings many SNPs.", see::LANDSCAPE}}, {}, out.check};
+  if (!v.spread.testable) return {"not_tested", {}, {}, {{many(v.spread.snps, "SNP") + " in " + many(v.spread.windows, "window") + " are too few to test for clusters (we need " + std::to_string(R::fewest) + " of each).", see::LANDSCAPE}}, out.check};
+  if (v.kind == DISTANT) return {"not_tested", {}, {}, {{"Below " + number(L::lettersAni) + "% identity, genes with slow and fast change make strong clusters without recombination.", see::WINDOWS}}, out.check};
   const Spread& s = v.spread;
   const double part = double(s.inDense) / double(s.snps), windows = double(s.dense) / s.windows;
-  if (!s.dense) return {"unlikely", {}, {"No window has more SNPs than chance allows (" + std::to_string(s.limit) + " or more in " + withCommas(v.p.windows.size) + " bases)."}, {"DNA from a very similar strain leaves no trace."}, out.check};
+  if (!s.dense) return {"unlikely", {}, {{"No window has more SNPs than chance allows (" + std::to_string(s.limit) + " or more in " + withCommas(v.p.windows.size) + " bases).", see::WINDOWS}}, {{"DNA from a very similar strain leaves no trace.", see::NOWHERE}}, out.check};
   int hard = 0;                                          // SNPs in repeats inside the dense windows: a wrong partner makes the same picture
   for (const Variant& x : v.d.variants) if (x.type == SNP && x.zone & REPEAT) {
     const std::size_t contig = std::size_t(v.a.contigAt(x.a)), w = std::size_t(v.p.windows.offsets[contig] + (x.a - v.a.contigs[contig].start) / v.p.windows.size);
     hard += v.p.windows.aligned[w] >= R::halfWindow && v.p.windows.snps[w] >= s.limit;
   }
-  out.supports.push_back(many(s.dense, "window") + " of " + withCommas(v.p.windows.size) + " bases" + choose(s.dense, " has ", " have ") + std::to_string(s.limit) + " SNPs or more. Chance alone would give fewer than " + number(R::byChance) + " such windows.");
-  (part >= 0.5 ? out.supports : out.against).push_back("These windows are " + percent(windows) + " of all windows, and they hold " + percent(part) + " of the SNPs.");
-  if (hard) out.against.push_back(withCommas(hard) + " of the " + many(s.inDense, "SNP") + " in these windows" + choose(hard, " is", " are") + " in repeats. A wrong partner in a repeat makes the same picture.");
-  out.missing.push_back("Genes that change faster than others also make clusters. Two or three genomes cannot separate the two reasons.");
+  out.supports.push_back({many(s.dense, "window") + " of " + withCommas(v.p.windows.size) + " bases" + choose(s.dense, " has ", " have ") + std::to_string(s.limit) + " SNPs or more. Chance alone would give fewer than " + number(R::byChance) + " such windows.", see::WINDOWS});
+  (part >= 0.5 ? out.supports : out.against).push_back({"These windows are " + percent(windows) + " of all windows, and they hold " + percent(part) + " of the SNPs.", see::WINDOWS});
+  if (hard) out.against.push_back({withCommas(hard) + " of the " + many(s.inDense, "SNP") + " in these windows" + choose(hard, " is", " are") + " in repeats. A wrong partner in a repeat makes the same picture.", see::PLACES});
+  out.missing.push_back({"Genes that change faster than others also make clusters. Two or three genomes cannot separate the two reasons.", see::NOWHERE});
   const bool strong = part >= 0.5 && windows <= R::smallPart && 2 * i64(hard) < s.inDense;
   out.status = 2 * i64(hard) >= s.inDense ? "unlikely" : strong ? "supported" : "possible";
   return out;
@@ -1171,29 +1377,29 @@ Case recombination(const View& v, const Comparison&) {
 Case mutation(const View& v, const Comparison&) {
   Case out;
   out.check = "Build a tree with more genomes of the species, after the dense regions are removed.";
-  if (!v.open() && v.kind == COPIES) return {"not_tested", {}, {}, {notAligned(v)}, out.check};
+  if (!v.open() && v.kind == COPIES) return {"not_tested", {}, {}, {notAlignedFact(v)}, out.check};
   if (!v.open()) {
-    if (v.p.aai && v.p.proteinShare >= R::fewProteins) return {"possible", {many(v.p.proteinPairs, "pair") + " of predicted proteins still match, with a mean identity of " + similarityText(*v.p.aai) + ". So a common ancestor and a long time of change can explain this pair."}, {}, {notAligned(v)}, "Build a tree from shared proteins, with more genomes."};
-    return {"not_tested", {}, {}, {notAligned(v)}, "Build a tree from shared proteins, with more genomes."};
+    if (v.p.aai && v.p.proteinShare >= R::fewProteins) return {"possible", {{many(v.p.proteinPairs, "pair") + " of predicted proteins still match, with a mean identity of " + similarityText(*v.p.aai) + ". So a common ancestor and a long time of change can explain this pair.", see::PROTEINS}}, {}, {notAlignedFact(v)}, "Build a tree from shared proteins, with more genomes."};
+    return {"not_tested", {}, {}, {notAlignedFact(v)}, "Build a tree from shared proteins, with more genomes."};
   }
   const i64 snps = v.p.total.mismatches;
-  if (!snps) return {"unlikely", {}, {"There is no SNP between these two genomes."}, {}, out.check};
-  out.missing.push_back("The number of SNPs gives no date, because the speed of change is different in different species.");
+  if (!snps) return {"unlikely", {}, {{"There is no SNP between these two genomes.", see::LANDSCAPE}}, {}, out.check};
+  out.missing.push_back({"The number of SNPs gives no date, because the speed of change is different in different species.", see::NOWHERE});
   if (!v.spread.testable) {
-    out.supports.push_back(snps == 1 ? string("There is only 1 SNP. One mutation can explain it.") : "There are only " + withCommas(snps) + " SNPs. Single mutations can explain such a small number.");
-    out.missing.push_back("There are too few SNPs or windows to test how the SNPs are spread.");
+    out.supports.push_back({snps == 1 ? string("There is only 1 SNP. One mutation can explain it.") : "There are only " + withCommas(snps) + " SNPs. Single mutations can explain such a small number.", see::CALLS});
+    out.missing.push_back({"There are too few SNPs or windows to test how the SNPs are spread.", see::NOWHERE});
     out.status = "possible";
     return out;
   }
   const Spread& s = v.spread;
   const double outside = double(s.snps - s.inDense) / double(s.snps);
-  if (!s.dense) out.supports.push_back("No window has more SNPs than chance allows. Single mutations at equal speed give this picture.");
-  else if (outside > 0) out.supports.push_back(percent(outside) + " of the SNPs are outside of the windows with more SNPs than chance allows. Single mutations can explain these SNPs.");
-  if (moreSilent(v)) out.supports.push_back(percent(double(v.silent) / double(v.coding)) + " of the SNPs in genes keep the amino acid (by chance: about " + percent(v.silentByChance, 0) + "). This is usual if mutations add up over time and selection removes the harmful ones.");
-  if (s.dense) out.against.push_back(percent(1 - outside) + " of the SNPs are in windows with more SNPs than chance allows. Single mutations at equal speed do not explain them.");
+  if (!s.dense) out.supports.push_back({"No window has more SNPs than chance allows. Single mutations at equal speed give this picture.", see::WINDOWS});
+  else if (outside > 0) out.supports.push_back({percent(outside) + " of the SNPs are outside of the windows with more SNPs than chance allows. Single mutations can explain these SNPs.", see::WINDOWS});
+  if (moreSilent(v)) out.supports.push_back({percent(double(v.silent) / double(v.coding)) + " of the SNPs in genes keep the amino acid (by chance: about " + percent(v.silentByChance, 0) + "). This is usual if mutations add up over time and selection removes the harmful ones.", see::EFFECTS});
+  if (s.dense) out.against.push_back({percent(1 - outside) + " of the SNPs are in windows with more SNPs than chance allows. Single mutations at equal speed do not explain them.", see::WINDOWS});
   // A few scattered SNPs can also be errors. So "supported" needs a sign that the SNPs are real.
   const bool real = *v.p.ani < R::nearStrain || moreSilent(v) || v.confirmed();
-  if (!real) out.missing.push_back("The number of SNPs is so small that they can also be errors in an assembly.");
+  if (!real) out.missing.push_back({"The number of SNPs is so small that they can also be errors in an assembly.", see::NOWHERE});
   out.status = outside >= 0.5 && real ? "supported" : "possible";
   return out;
 }
@@ -1202,24 +1408,24 @@ Case contamination(const View& v, const Comparison& c) {
   Case out;
   out.check = "Search the contigs without a partner with BLAST, and compare their read depth and GC content with the rest.";
   const bool wrongReads = hasWarning(c, "reads_do_not_fit", v), swapped = hasWarning(c, "swapped_reads", v);
-  if (wrongReads) out.supports.push_back("A part of an assembly is not in its own reads. So these reads can come from another sample.");
-  if (swapped) out.supports.push_back("At most differences, the reads of one genome show the bases of the other one. So the read files may be swapped.");
-  if (!v.open() && v.kind == COPIES) return {wrongReads || swapped ? "supported" : "not_tested", out.supports, {}, {notAligned(v)}, out.check};
+  if (wrongReads) out.supports.push_back({"A part of an assembly is not in its own reads. So these reads can come from another sample.", see::READ_NUMBERS});
+  if (swapped) out.supports.push_back({"At most differences, the reads of one genome show the bases of the other one. So the read files may be swapped.", see::READS});
+  if (!v.open() && v.kind == COPIES) return {wrongReads || swapped ? "supported" : "not_tested", out.supports, {}, {notAlignedFact(v)}, out.check};
   if (!v.open()) {
-    out.supports.push_back("Most of both genomes has no partner. A wrong file looks the same.");
-    if (v.p.aai && v.p.proteinShare >= R::fewProteins) out.against.push_back(percent(v.p.proteinShare) + " of the proteins have a partner, so the genomes are related.");
+    out.supports.push_back({"Most of both genomes has no partner. A wrong file looks the same.", see::DOTPLOT});
+    if (v.p.aai && v.p.proteinShare >= R::fewProteins) out.against.push_back({percent(v.p.proteinShare) + " of the proteins have a partner, so the genomes are related.", see::PROTEINS});
     out.check = "Compare the names in the two files with the names that you expected.";
     out.status = wrongReads || swapped ? "supported" : "possible";
     return out;
   }
   Tally whole;
   for (const Piece& x : v.pieces) if (x.whole && !x.copy()) whole.add(x.length);
-  if (whole.count) { out.supports.push_back(many(whole.count, "whole contig") + choose(whole.count, " has", " have") + " no partner (" + many(whole.bases, "base") + "). DNA from another organism is usually in contigs of its own."); out.missing.push_back("A plasmid looks the same in a FASTA file."); }
-  else out.against.push_back("Every contig has a partner in the other genome. DNA from another organism is usually in contigs of its own.");
+  if (whole.count) { out.supports.push_back({many(whole.count, "whole contig") + choose(whole.count, " has", " have") + " no partner (" + many(whole.bases, "base") + "). DNA from another organism is usually in contigs of its own.", see::PIECES}); out.missing.push_back({"A plasmid looks the same in a FASTA file.", see::NOWHERE}); }
+  else out.against.push_back({"Every contig has a partner in the other genome. DNA from another organism is usually in contigs of its own.", see::CONTIGS});
   i64 mixed = 0;
   for (const auto& [label, j] : v.p.reads) mixed += j.mixed;
-  if (mixed) out.supports.push_back("At " + many(mixed, "place") + " the reads show both bases. A mixture of two strains can do this, but also a repeat.");
-  if (v.p.reads.size() < 2) out.missing.push_back("Without reads for both genomes, a mixture of two strains cannot be seen.");
+  if (mixed) out.supports.push_back({"At " + many(mixed, "place") + " the reads show both bases. A mixture of two strains can do this, but also a repeat.", see::READS});
+  if (v.p.reads.size() < 2) out.missing.push_back({"Without reads for both genomes, a mixture of two strains cannot be seen.", see::NOWHERE});
   out.status = wrongReads || swapped ? "supported" : whole.count || mixed ? "possible" : "unlikely";
   return out;
 }
@@ -1246,18 +1452,14 @@ std::vector<Reason> reasonsOf(const Views& views, const Comparison& c) {
         if (one.status == status) cases.push_back({&v, std::move(one)});
       }
       if (cases.empty()) continue;
-      // Facts of several pairs: the same fact stands once, and the others begin with the names of their pair.
-      const auto collect = [&](Texts Case::*list, Texts& to) {
-        std::vector<std::pair<string, Texts>> facts;
+      // The same fact about several pairs stands once. A fact begins with the names of its pairs, but not if it is true for all pairs of this entry.
+      const auto collect = [&](Facts Case::*list, Facts& to) {
+        std::vector<Said> all;
         std::size_t longest = 0;
         for (const auto& [v, one] : cases) longest = std::max(longest, (one.*list).size());
-        for (std::size_t i = 0; i < longest; i++) for (const auto& [v, one] : cases) {      // first the first fact of each pair, then the second ...
-          if (i >= (one.*list).size()) continue;
-          const string& text = (one.*list)[i];
-          const auto same = std::find_if(facts.begin(), facts.end(), [&](const auto& f) { return f.first == text; });
-          if (same == facts.end()) facts.push_back({text, {v->names()}}); else same->second.push_back(v->names());
-        }
-        for (const auto& [text, names] : facts) to.push_back((names.size() == cases.size() ? "" : joined(names, ", ") + ": ") + text);
+        for (std::size_t i = 0; i < longest; i++) for (const auto& [v, one] : cases)      // first the first fact of each pair, then the second ...
+          if (i < (one.*list).size()) all.push_back({(one.*list)[i].text, {v->names()}, (one.*list)[i].see});
+        for (const Said& x : together(all)) to.push_back({(x.names.size() == cases.size() && !x.differ ? "" : joined(x.names, ", ") + ": ") + x.text, x.see});
       };
       for (const auto& [v, one] : cases) r.who.push_back(v->p.name);
       collect(&Case::supports, r.supports); collect(&Case::against, r.against); collect(&Case::missing, r.missing);
@@ -1281,10 +1483,16 @@ std::vector<Unsure> unsureOf(const Views& views, const Comparison& c, bool allEq
     : Unsure{"Are the assemblies correct?", "No reads were given, so 3GZ cannot test the assemblies."});
   else if (!without.empty()) out.push_back({"Genome " + joined(without) + choose(i64(without.size()), " has", " have") + " no reads.", "The reads can only test the bases of their own genome."});
   // The same kind of doubt for several pairs is one entry.
-  const auto collect = [&](const string& title, auto&& textOf, const string& end) {
-    Texts parts;
-    for (const View& v : views) { const string text = textOf(v); if (!text.empty()) parts.push_back(text + (views.size() == 1 ? "" : " (" + v.names() + ")")); }
-    if (!parts.empty()) out.push_back({title, capital(joined(parts)) + end});
+  // same = the last words of each part, if they are the same for all pairs. Then they stand once: "3 of 9 (A and B) and 5 of 8 (A and C) small differences".
+  const auto collect = [&](const string& title, auto&& textOf, const string& end, const string& same = "") {
+    std::vector<std::pair<string, string>> parts;        // the text, and the names of the pair
+    for (const View& v : views) if (const string text = textOf(v); !text.empty()) parts.push_back({text, views.size() == 1 ? "" : " (" + v.names() + ")"});
+    if (parts.empty()) return;
+    const bool once = parts.size() > 1 && !same.empty() && std::all_of(parts.begin(), parts.end(), [&](const auto& x) { return x.first.size() > same.size() && x.first.compare(x.first.size() - same.size(), same.size(), same) == 0; });
+    Texts all;
+    for (const auto& [text, names] : parts) all.push_back((once ? text.substr(0, text.size() - same.size()) : text) + names);
+    const bool lists = std::any_of(parts.begin(), parts.end(), [](const auto& x) { return x.first.find(" and ") != string::npos; });       // "and" is already inside a part
+    out.push_back({title, capital(joined(all, lists && !once ? "; " : " and ")) + (once ? same : "") + end});
   };
   for (const Genome& g : c.genomes) {
     const auto judged = [&](const View& v) -> const Judged* { const auto it = v.p.reads.find(g.label); return it == v.p.reads.end() ? nullptr : &it->second; };
@@ -1293,12 +1501,20 @@ std::vector<Unsure> unsureOf(const Views& views, const Comparison& c, bool allEq
     collect("Probable errors in assembly " + label + ".", [&](const View& v) { const Judged* j = judged(v); return j && j->contradicted ? withCommas(j->contradicted) + " of " + many(tested(*j), "SNP") + " and indels" : string(); }, ": here the reads of genome " + label + " do not agree with their own assembly.");
     collect("Places that the reads of genome " + label + " cannot decide.", [&](const View& v) { const Judged* j = judged(v); return j && j->mixed + j->unclear ? withCommas(i64(j->mixed) + j->unclear) + " of " + many(tested(*j), "SNP") + " and indels" : string(); }, ": the reads show both bases, or too few reads belong only to this place.");
   }
-  collect("Difficult places.", [](const View& v) { return v.open() && v.hard ? withCommas(v.hard) + " of " + many(v.differences(), "small difference") : string(); }, " are in repeats, near the end of a contig, or in a run of equal bases. Errors are more likely there.");
+  collect("Difficult places.", [](const View& v) { return v.open() && v.hard ? withCommas(v.hard) + " of " + many(v.differences(), "small difference") : string(); }, " are in repeats, near the end of a contig, or in a run of equal bases. Errors are more likely there.", " small differences");
   collect("The part that does not align.", [](const View& v) { return v.open() && v.low < R::nearlyAll ? percent(1 - v.p.afA) + " of genome " + v.p.first + " and " + percent(1 - v.p.afB) + " of genome " + v.p.second : string(); }, " do not align. The ANI and the SNPs say nothing about this DNA.");
+  const auto gaps = [&](const Genome& g) { return c.genomeResults[std::size_t(g.label - 'A')].gaps; };
   for (const Genome& g : c.genomes) {
-    if (g.unknown) out.push_back({"Genome " + string(1, g.label) + " has " + many(g.unknown, "unknown letter") + " (N).", "A difference at these places cannot be seen."});
+    if (g.unknown) out.push_back({"Genome " + string(1, g.label) + " has " + many(g.unknown, "unknown letter") + " (N).", "A difference at these places cannot be seen." + (gaps(g) ? " " + many(gaps(g), "gap") + " of the assembly" + choose(gaps(g), " has ", " have ") + std::to_string(S::unknownRun) + " or more of them in a row. A piece without a partner at such a gap is not counted as a difference." : string())});
     if (g.contigs.size() > 1) out.push_back({"Genome " + string(1, g.label) + " has " + many(i64(g.contigs.size()), "contig") + ".", "A FASTA file does not say how they are connected, or if one of them is a plasmid."});
   }
+  Texts hidden;                                          // for each pair: predicted proteins without a partner at a gap
+  for (const View& v : views) {
+    Texts parts;
+    for (const int side : {0, 1}) if (const int n = v.gaps(side).proteins) parts.push_back(withCommas(n) + " of genome " + v.letter(side));
+    if (!parts.empty()) hidden.push_back(joined(parts) + (views.size() == 1 ? "" : " (" + v.names() + ")"));
+  }
+  if (!hidden.empty()) out.push_back({"Genes at gaps in an assembly.", "Some predicted proteins have no partner, but their genes touch a gap in an assembly: " + joined(hidden, "; ") + ". So a partner may exist."});
   bool sameFile = false;
   for (const View& v : views) sameFile = sameFile || (v.kind == IDENTICAL && v.a.file == v.b.file);
   if (sameFile) out.push_back({"Two different files?", "Two of the files have the same name and the same content. Did you choose the same file twice?"});
@@ -1363,7 +1579,12 @@ Conclusion conclude(const Comparison& c) {
     View& v = views.back();
     classify(v);
     if (!v.open()) continue;
-    for (const Variant& x : v.d.variants) if (x.type == SNP || x.length < S::largeEvent) { v.hard += (x.zone & ~CLUSTER) != 0; v.runs += (x.zone & HOMOPOLYMER) != 0; }
+    for (const Variant& x : v.d.variants) {
+      if (x.zone & GAP) continue;                        // not a known difference
+      v.changes++; v.inGenes += x.effect != OUTSIDE;
+      if (x.type != SNP && x.length >= S::largeEvent) continue;
+      v.hard += (x.zone & ~CLUSTER) != 0; v.runs += (x.zone & HOMOPOLYMER) != 0; v.inRepeats += (x.zone & REPEAT) != 0; v.atEnds += (x.zone & CONTIG_END) != 0;
+    }
     for (const Block& x : v.d.blocks) v.rearranged += x.inverted || x.moved;
     findPieces(v);
     countGenes(v, c);
@@ -1411,11 +1632,27 @@ std::string conclusionJson(const Conclusion& x) {
     if (s.level) json.value(s.level); else json.null();
     json.field("needed", s.needed).field("question", s.question).field("because", s.because).key("seen").open('[');
     for (const Seen& seen : s.seen) json.open('{').field("who", seen.who).field("text", seen.text).close();
-    json.close().field("means", s.means).field("open", s.open).close();
+    json.close().field("means", s.means).field("open", s.open);
+    if (s.id != "answer") json.field("brief", s.brief).field("openBrief", s.openBrief);
+    json.close();
   }
   json.close().key("reasons").open('[');
-  for (const Reason& r : x.reasons)
-    json.open('{').field("id", r.id).field("title", r.title).field("who", r.who).field("status", r.status).field("supports", r.supports).field("against", r.against).field("missing", r.missing).field("check", r.check).close();
+  for (const Reason& r : x.reasons) {
+    json.open('{').field("id", r.id).field("title", r.title).field("who", r.who).field("status", r.status);
+    const std::pair<const char*, const std::vector<Fact>*> lists[] = {{"supports", &r.supports}, {"against", &r.against}, {"missing", &r.missing}};
+    for (const auto& [name, facts] : lists) {
+      json.key(name).open('[');
+      for (const Fact& f : *facts) json.value(f.text);
+      json.close();
+    }
+    json.field("check", r.check).key("see").open('{');   // the same three lists again: for each fact, the graph or table that shows it, or null
+    for (const auto& [name, facts] : lists) {
+      json.key(name).open('[');
+      for (const Fact& f : *facts) if (f.see.empty()) json.null(); else json.value(f.see);
+      json.close();
+    }
+    json.close().close();
+  }
   json.close().key("unsure").open('[');
   for (const Unsure& u : x.unsure) json.open('{').field("title", u.title).field("text", u.text).close();
   json.close().close();
