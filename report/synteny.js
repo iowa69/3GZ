@@ -69,7 +69,7 @@ PARTS.synteny = R => {
       const sort = l => (layout(l).changed ? ' (contigs sorted)' : '');
       s += text(L + side / 2, top + side + 36, `Position in genome ${a}${sort(a)}`, 'middle', 'tick') + `<text transform="translate(${L - 12} ${top + side / 2}) rotate(-90)" text-anchor="middle" class="tick">Position in genome ${b}${sort(b)}</text>`;
       const plain = !layout(a).changed;                    // a click on the paper needs the order of the file
-      if (plain) s += lens(k, L, right - L, top, side);
+      if (plain) s += lens(k, L, right - L, high, low - high);
       return panel(many(p.blocks, 'block'), '', svg(size, top + side + 42, `Dot plot of genome ${a} and genome ${b}`, s, plain ? clickable(k, L, right - L) : ''));
     });
   }
