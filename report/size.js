@@ -1,7 +1,7 @@
 // size.js - level 1: size, contigs, base composition, genes, and the likely origin of replication.
 PARTS.size = R => {
   const { G, labels, three, once, pairNames, genome, seqOf, P, badge, pairBadges, shortName, skew, genes, contigs, tetra, where, cell, placeTicks, span, xOf, cite,
-    figure, noGraph, tableBlock, panel, none, together, explain, toggle, table, saveTable, under, wideTable, method, section, small, gcText } = R;
+    figure, noGraph, tableBlock, panel, none, together, table, wideTable, method, section, small, gcText } = R;
 
   // How many bases of genome l have a partner in the other genomes? The place decides in which of the equal parts of the genome a base is counted.
   // sum and parts: the key has the letters of all genomes that have the base, for example "A", "AB", "ABC".

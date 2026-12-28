@@ -16,6 +16,8 @@ const ZONE = { repeat: 1, contig_end: 2, homopolymer: 4, cluster: 8 };
 const EFFECT = ['outside ORFs', 'synonymous', 'missense', 'stop gained', 'stop lost', 'start codon', 'frameshift', 'in-frame indel', 'gene cut or lost', 'unknown'];
 const VERDICT = ['not tested', 'supported', 'contradicted', 'mixed', 'unclear'];
 const AMINO = 'ARNDCQEGHILKMFPSTWYV*X';
+const AMINO3 = { A: 'Ala', R: 'Arg', N: 'Asn', D: 'Asp', C: 'Cys', Q: 'Gln', E: 'Glu', G: 'Gly', H: 'His', I: 'Ile', L: 'Leu', K: 'Lys', M: 'Met', F: 'Phe', P: 'Pro', S: 'Ser', T: 'Thr', W: 'Trp', Y: 'Tyr', V: 'Val', '*': 'stop', X: 'unknown' };
+const aminoName = code => (code >= 0 ? AMINO3[AMINO[code]] : '-');       // the number that the engine writes for an amino acid; -1 = there is no codon
 const BASES = 'ACGTN|';                                    // N = unknown letter, | = wall between two contigs
 
 const zoneText = zone => Object.keys(ZONE).filter(name => zone & ZONE[name]).join(',') || 'clear';
@@ -85,21 +87,26 @@ function variantAlleles(v, genomeA, genomeB, strand) {
   return ['-', letters(strand ? reverseComplement(inserted) : inserted, 0, v.length)];
 }
 
-function variantsTsv(name, pair, genomeA, genomeB) {
-  const rows = ['pair\ta_contig\ta_pos\ttype\tref\talt\tlength\tb_contig\tb_pos\tstrand\tzone\ta_pos_last\torf\teffect\treads_a\treads_b'];
+// genesA = the predicted genes of the first genome
+function variantsTsv(name, pair, genomeA, genomeB, genesA) {
+  const rows = ['pair\ta_contig\ta_pos\ttype\tref\talt\tlength\tb_contig\tb_pos\tstrand\tzone\ta_pos_last\torf\teffect\treads_a\treads_b'
+    + '\tcodon\taa_from\taa_to\tprotein_length\treads_a_own\treads_a_other\treads_b_own\treads_b_other'];
+  const reads = n => (n === undefined || n < 0 ? '-' : n);
   for (const v of pair.variants) {
     const strand = pair.blocks[v.block].strand, [contigA, posA] = place(genomeA, v.a), [contigB, posB] = place(genomeB, v.b);
     rows.push([name, contigA, posA, TYPE_NAME[v.type], ...variantAlleles(v, genomeA, genomeB, strand), v.length, contigB, posB, strand ? '-' : '+', zoneText(v.zone),
-      posA + v.last - v.a, v.orf >= 0 ? v.orf + 1 : '-', EFFECT[v.effect], VERDICT[v.readA || 0], VERDICT[v.readB || 0]].join('\t'));
+      posA + v.last - v.a, v.orf >= 0 ? v.orf + 1 : '-', EFFECT[v.effect], VERDICT[v.readA > 0 ? v.readA : 0], VERDICT[v.readB > 0 ? v.readB : 0],
+      v.codon > 0 ? v.codon : '-', aminoName(v.aaFrom), aminoName(v.aaTo), v.orf >= 0 ? (genesA[v.orf].end - genesA[v.orf].start) / 3 - 1 : '-', reads(v.readAOwn), reads(v.readAOther), reads(v.readBOwn), reads(v.readBOther)].join('\t'));
   }
   return rows.join('\n') + '\n';
 }
 
 function blocksTsv(name, pair, genomeA, genomeB) {
-  const rows = ['pair\tblock\ta_contig\ta_start\ta_end\tb_contig\tb_start\tb_end\tstrand\tmatches\tmismatches\tinverted\tmoved'];
+  const other = !pair.blocks.length || pair.blocks[0].otherContig !== undefined;        // moved to another contig
+  const rows = [`pair\tblock\ta_contig\ta_start\ta_end\tb_contig\tb_start\tb_end\tstrand\tmatches\tmismatches\tinverted\tmoved${other ? '\tother_contig' : ''}`];
   pair.blocks.forEach((x, i) => {
     const [contigA, startA] = place(genomeA, x.a), [contigB, startB] = place(genomeB, x.forwardB);
-    rows.push([name, i + 1, contigA, startA, startA + x.lengthA - 1, contigB, startB, startB + x.lengthB - 1, x.strand ? '-' : '+', x.matches, x.mismatches, x.inverted ? 'yes' : 'no', x.moved ? 'yes' : 'no'].join('\t'));
+    rows.push([name, i + 1, contigA, startA, startA + x.lengthA - 1, contigB, startB, startB + x.lengthB - 1, x.strand ? '-' : '+', x.matches, x.mismatches, x.inverted ? 'yes' : 'no', x.moved ? 'yes' : 'no', ...(other ? [x.otherContig ? 'yes' : 'no'] : [])].join('\t'));
   });
   return rows.join('\n') + '\n';
 }

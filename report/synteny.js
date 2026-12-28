@@ -1,6 +1,6 @@
 // synteny.js - level 3: which blocks of the genomes belong together, in which order and direction.
 PARTS.synteny = R => {
-  const { G, labels, three, once, pairNames, genome, seqOf, P, D, isOpen, badge, pairBadges, blocks, partners, where, cell, span, strandSign, goTo, goMark, clickable, lens, cite,
+  const { G, labels, three, once, pairNames, genome, seqOf, P, D, isOpen, badge, pairBadges, blocks, partners, where, cell, span, strandSign, goTo, goMark, clickable, lens, 
     figure, noGraph, panel, none, together, pairTables, tableBlock, wideTable, downloads, method, section, small } = R;
   const oddBlock = v => Boolean(v.inverted || v.moved), blockTip = (k, v) => `${num(v.lengthA)} bases: ${where(k[0], v.a)} in ${k[0]}, ${where(k[1], v.forwardB)} in ${k[1]}, strand ${strandSign(v.strand)}${v.inverted ? ', inverted' : ''}${v.moved ? ', moved' : ''}`;
   const both = k => D(k).blocks.filter(v => v.inverted && v.moved).length;

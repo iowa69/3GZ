@@ -3,7 +3,7 @@
 // pieces(k) (core.js) is the list of one pair. rows() joins the lists of all pairs: a piece that A and B have and C does not
 // have is in the lists of the pairs AC and BC, but it is one piece, so it is one row here.
 PARTS.events = R => {
-  const { G, labels, three, pairNames, P, D, isOpen, badge, pairBadges, who, genome, seqOf, once, where, cell, xOf, span, across, goTo, goFrom, pieces, mobile, KINDS, kindFill, cite,
+  const { G, labels, three, pairNames, P, D, isOpen, badge, pairBadges, who, genome, seqOf, once, where, cell, xOf, span, across, goFrom, pieces, mobile, KINDS, kindFill, cite,
     figure, noGraph, panel, none, together, forEqual, table, saveTable, wideTable, fastaButton, listenFasta, downloads, method, section, small } = R;
   const nothing = k => `There is no structural difference of 50 bases or more between ${k[0]} and ${k[1]}.`;
   const far = k => P(k).mode === 'proteins' && !P(k).copies, tag = k => (three ? k : ''), otherOf = (k, l) => (k[0] === l ? k[1] : k[0]);

@@ -39,7 +39,7 @@ PARTS.answer = R => {
 };
 
 PARTS['all-results'] = R => {
-  const { results, G, labels, three, once, pairNames, genome, seqOf, orfsOf, P, D, isOpen, conclusion, badge, pairBadges, masks, skew, events, contigs, gaps, changes, sameProteins, snpRate, rateText, gcText, cell, where, goFrom, cite, figure, noGraph, together, panel, table, saveTable, tableBlock, more } = R;
+  const { results, G, labels, three, once, pairNames, genome, seqOf, orfsOf, P, D, isOpen, conclusion, badge, pairBadges, masks, skew, events, contigs, gaps, changes, sameProteins, snpRate, rateText, gcText, where, goFrom, cite, figure, noGraph, together, panel, table, saveTable, tableBlock, more } = R;
   const none = '<span class="none">not given</span>', t = results.three, reads = G.some(g => g.reads);
   const LEVELS = { size: ['1', 'Level 1: size and composition'], kmers: ['2', 'Level 2: shared k-mers'], synteny: ['3', 'Level 3: synteny'], landscape: ['4', 'Level 4: zoom to one base'], events: ['5', 'Level 5: structural differences'], letters: ['6', 'Level 6: SNPs and indels'], proteins: ['7', 'Level 7: proteins'], reads: ['R', 'Reads'], three: ['T', 'Three genomes together'] };
 

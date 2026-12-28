@@ -1,6 +1,6 @@
 // reads.js - what the sequencing reads say about each assembly and about each difference.
 PARTS.reads = R => {
-  const { G, three, pairNames, openPairs, P, D, isOpen, badge, pairBadges, TYPE_WORDS, cite, seqOf, cell, where, xOf, span, placeTicks, goMark, figure, noGraph, panel, none, together, wideTable, tableBlock, saveTable, explain, table, toggle, method, section, smallBars, smallColumns } = R;
+  const { G, openPairs, P, D, isOpen, badge, pairBadges, TYPE_WORDS, cite, seqOf, cell, where, xOf, span, placeTicks, goMark, figure, noGraph, panel, none, together, wideTable, tableBlock, saveTable, explain, table, toggle, method, section, smallBars, smallColumns } = R;
   const list = G.filter(g => g.reads), KINDS_OF = [['Supported', 'supported', COLOR.same], ['Contradicted', 'contradicted', COLOR.diff], ['Mixed', 'mixed', '#C25E8B'], ['Unclear', 'unclear', '#8F9BAE']];
   const judged = (k, l) => P(k).reads?.[l], sum = j => (j ? j.supported + j.contradicted + j.mixed + j.unclear : 0), withReads = k => [...k].filter(l => list.some(g => g.label === l));
 

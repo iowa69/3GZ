@@ -166,14 +166,12 @@ function createContext(results, detail) {
   const TYPE_WORDS = ['SNP', 'insertion', 'deletion'];     // the TSV files use the short codes
   const ZONE_WORDS = { repeat: 'in a repeat', contig_end: 'near a contig end', homopolymer: 'in a homopolymer', cluster: 'close to another difference' };
   const zoneWords = zone => (zone ? zoneText(zone).split(',').map(z => ZONE_WORDS[z]).join(', ') : 'clear');
-  const amino = code => AMINO3[AMINO[code]];
   const cite = key => { const [citation, doi] = SOURCES[key] || EXTRA_SOURCES[key]; return `<a href="https://doi.org/${doi}">${esc(citation)}</a>`; };
   // Why a pair has no graph or number in levels 4 to 6: one sentence.
   const tooFar = k => (P(k).copies ? 'One file contains the same sequence more than once, so 3GZ cannot align the genomes. Please check the file.' : `Only ${pct(P(k).afA, 1)} of genome ${P(k).first} and ${pct(P(k).afB, 1)} of genome ${P(k).second} can be aligned${P(k).alignedIdentity !== null && P(k).alignedIdentity < LIMITS.minAni.value ? `, and the identity of this part is only ${identityText(P(k).alignedIdentity)}` : ''}. A list of SNPs would describe only that small part. It would mislead you. Please read level 7 (proteins).`);
   const farWords = k => tooFar(k).replace(' Please read level 7 (proteins).', '');
   // Two or more closed pairs share one line, with the badges of all of them
   const farLine = (id, far) => (far.length ? `<p class="none">${far.map(k => `<span id="${id}-${k}">${pairBadges(k)}</span>`).join(' ')} ${far.length === 1 || far.some(k => P(k).copies) ? [...new Set(far.map(farWords))].join(' ') : 'These genomes are too different to align base by base. A list of SNPs would describe only a very small part. It would mislead you.'}</p>` : '');
-  const farNote = k => `<p class="none">${pairBadges(k)} ${farWords(k)}</p>`;
 
   // ----- structural differences of 50 bases or more -----
   const events = (k) => once('events ' + k, () => {
@@ -471,7 +469,7 @@ function createContext(results, detail) {
 
   return { results, detail, G, labels, pairNames, three, genome, seqOf, orfsOf, P, D, isOpen, openPairs, conclusion, badge, pairBadges, who, shortName,
     once, skew, genes, contigs, tetra, silent, spread, gaps, blocks, indelsOf, partners, masks, trio, families, genesIn, geneNames, gcOf, changes, changedGenes, inside, alone, sameProteins, classes, windowPlace, topWindows, snpRate, rateText, gcText,
-    span, xOf, where, cell, strandSign, across, goTo, goFrom, goMark, clickable, lens, placeTicks, binPlace, effectWords, TYPE_WORDS, zoneWords, amino, cite, farWords, farNote,
+    span, xOf, where, cell, strandSign, across, goTo, goFrom, goMark, clickable, lens, placeTicks, binPlace, effectWords, TYPE_WORDS, zoneWords, cite, farWords,
     events, search, elsewhere, mobile, pieces, clumps, KINDS, kindFill, density, track, rateTip, highest, poissonRows,
     toggle, explain, table, saveTable, full, figure, noGraph, tableBlock, panel, none, together, forEqual, pairTables, wideTable,
     voices, sentences, sameOnce, say, speech, answers, later, more, fastaButton, listenFasta, method, download, downloads, section, small, smallBars, smallColumns, noTrio, oddOne, facts };

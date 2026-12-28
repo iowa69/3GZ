@@ -33,8 +33,8 @@ function smoothWay(from, to) {
 }
 
 PARTS.landscape = R => {
-  const { results, G, labels, three, pairNames, openPairs, genome, seqOf, orfsOf, P, D, isOpen, badge, pairBadges, once, spread, gaps, events, indelsOf, genesIn, geneNames, windowPlace, topWindows, snpRate, rateText,
-    span, xOf, where, cell, strandSign, goTo, goMark, amino, cite, farWords, density, track, rateTip, highest, poissonRows, toggle, saveTable,
+  const { results, G, labels, three, pairNames, openPairs, genome, seqOf, orfsOf, P, D, isOpen, badge, once, spread, gaps, events, indelsOf, genesIn, geneNames, windowPlace, topWindows, snpRate, rateText,
+    span, xOf, where, cell, goTo, goMark, amino, cite, farWords, density, rateTip, highest, poissonRows, toggle, saveTable,
     noGraph, panel, none, together, forEqual, pairTables, wideTable, explain, method, section, fastaButton, listenFasta } = R;
   const pairOf = (l, m) => (l < m ? l + m : m + l), others = l => labels.filter(m => m !== l && isOpen(pairOf(l, m)));
   const HOME = [...labels].sort((x, y) => others(y).length - others(x).length || (x < y ? -1 : 1))[0];       // the usual base line
@@ -340,7 +340,7 @@ PARTS.landscape = R => {
     if (s.zone & ZONE.contig_end) warn.push('the end of a contig (assemblies have more errors there)');
     if (s.zone & ZONE.homopolymer) warn.push('a run of equal bases (its length is hard to read)');
     if (s.zone & ZONE.cluster) warn.push(`another difference within ${S.k} bases (the alignment can be wrong here)`);
-    for (const q of s.seen) if (q.v) for (const [key, l] of [['readA', q.k[0]], ['readB', q.k[1]]]) if (q.v[key] && !tested.some(t => t[0] === l)) tested.push([l, `Reads of ${l}: ${VERDICT[q.v[key]]}${(q.v[key + 'Own'] ?? -1) >= 0 && (q.v[key + 'Other'] ?? -1) >= 0 ? ` (${q.v[key + 'Own']} show its own bases, ${q.v[key + 'Other']} the other)` : ''}.`]);
+    for (const q of s.seen) if (q.v) for (const [key, l] of [['readA', q.k[0]], ['readB', q.k[1]]]) if (q.v[key] > 0 && !tested.some(t => t[0] === l)) tested.push([l, `Reads of ${l}: ${VERDICT[q.v[key]]}${(q.v[key + 'Own'] ?? -1) >= 0 && (q.v[key + 'Other'] ?? -1) >= 0 ? ` (${q.v[key + 'Own']} show its own bases, ${q.v[key + 'Other']} the other)` : ''}.`]);
     out.sure = s.kind > MISSING ? 'The edges are the places where our alignment stops. The true edges can be some bases away.' : warn.length ? `Be careful, this place has ${listOf(warn)}.` : 'No warning here: no repeat, no contig end, no other difference close to it.';
     if (v0 && v0.last > v0.a) out.sure += ` The same indel can also be written up to ${many(v0.last - v0.a, 'base')} to the right.`;
     out.sure += ` ${tested.length ? tested.map(t => t[1]).join(' ') : 'No reads were given, so the bases are not tested.'}`;

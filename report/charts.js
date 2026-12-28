@@ -14,7 +14,6 @@ const pct = (part, digits = 2) => {
   return (part === 0 ? '0' : part === 1 ? '100' : s) + '%';
 };
 const many = (n, one, more = one + 's') => `${num(n)} ${n === 1 ? one : more}`;   // 1 window, 2 windows
-const AMINO3 = { A: 'Ala', R: 'Arg', N: 'Asn', D: 'Asp', C: 'Cys', Q: 'Gln', E: 'Glu', G: 'Gly', H: 'His', I: 'Ile', L: 'Leu', K: 'Lys', M: 'Met', F: 'Phe', P: 'Pro', S: 'Ser', T: 'Thr', W: 'Trp', Y: 'Tyr', V: 'Val', '*': 'stop', X: 'unknown' };
 const bp = v => (v >= 1e6 ? (v / 1e6).toFixed(2) + ' Mb' : v >= 1e4 ? (v / 1e3).toFixed(0) + ' kb' : v >= 1e3 ? (v / 1e3).toFixed(1) + ' kb' : v + ' bp');
 // Identity: never print 100% unless it is exactly 100%.
 const identityText = v => { if (v === null || v === undefined) return 'not reported'; if (v === 100) return '100%'; let d = 2; while (d < 6 && Number(v.toFixed(d)) === 100) d++; return v.toFixed(d) + '%'; };

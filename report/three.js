@@ -1,7 +1,7 @@
 // three.js - the three genomes together: which one is different, where, and how far each one is from the common point.
 // All counts come from the engine (results.three): it uses only the positions where the three alignments agree. We call them the core.
 PARTS.three = R => {
-  const { results, G, P, pairNames, isOpen, badge, pairBadges, trio, families, windowPlace, goMark, xOf, where, placeTicks, track, highest, binPlace, snpRate, rateText, cite, noTrio, figure, noGraph, wideTable, method, section } = R;
+  const { results, P, pairNames, isOpen, badge, pairBadges, trio, families, windowPlace, goMark, xOf, where, placeTicks, track, highest, binPlace, snpRate, rateText, cite, noTrio, figure, noGraph, wideTable, method, section } = R;
   const t = results.three, LETTERS = ['A', 'B', 'C'], odd = l => t['odd' + l], all = t ? t.oddA + t.oddB + t.oddC + t.allDiffer : 0;
   const duo = (...figures) => `<div class="duo">${figures.join('')}</div>`;
 

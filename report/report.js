@@ -98,7 +98,7 @@ function renderReport(root, results, detail) {
     if (button?.hasAttribute('data-goto')) { R.typedPlace(); return; }
     if (button?.dataset.step) { R.nextPlace(Number(button.dataset.step)); return; }
     if (button?.dataset.table) { saveTable(button); return; }
-    if (button?.dataset.download) { const k = button.dataset.k, make = { variants: variantsTsv, blocks: blocksTsv, segments: segmentsTsv }[button.dataset.download]; saveFile(`${k}_${button.dataset.download}`, make(k, R.D(k), R.seqOf(k[0]), R.seqOf(k[1]))); return; }
+    if (button?.dataset.download) { const k = button.dataset.k, make = { variants: variantsTsv, blocks: blocksTsv, segments: segmentsTsv }[button.dataset.download]; saveFile(`${k}_${button.dataset.download}`, make(k, R.D(k), R.seqOf(k[0]), R.seqOf(k[1]), R.orfsOf(k[0]))); return; }
     const go = t.closest('[data-go]');
     if (go) { openPlace(go.dataset.go); if (!go.closest('#zoomer')) toZoom(); return; }
     const graph = t.closest('svg[data-click]');
