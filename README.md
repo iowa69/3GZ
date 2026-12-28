@@ -54,9 +54,9 @@ These are the answers for the example inside 3GZ: two assemblies of *Bacillus su
 
 ![The zoom at one SNP: B has another base, and its protein gets another amino acid](docs/pictures/zoom.png)
 
-**The larger pieces.** One map shows what is extra, replaced, inverted or moved in each genome.
+**The map.** It joins the same regions of the three genomes. Purple blocks are inverted or in another place. White regions have no partner.
 
-![The map of all pieces of 50 bases or more in the three genomes](docs/pictures/pieces.png)
+![The map of the three genomes: A and B have the same order, and between B and C 14 blocks are inverted or moved](docs/pictures/map.png)
 
 Every graph has an "Explain this" button: what you see, how to read it, what it means here, and the method. Every level has questions with answers, more graphs, the settings, the sources and the Linux commands for the same analysis. You can save every table.
 
