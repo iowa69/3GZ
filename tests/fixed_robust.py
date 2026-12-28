@@ -113,7 +113,7 @@ def input_cases(d, a, b):
     with gzip.open(f'{d}/empty.gz', 'wb'): pass
     for words, what in (((a, f'{d}/empty.gz'), 'FASTA'), ((a, b, '--reads-a', f'{d}/empty.gz'), 'FASTQ')):
         code, _, err = run(*words)
-        check(f'gzip data of an empty {what} file', (code, err) == (2, 'ERROR empty.gz: the file is empty.\n'), (code, err))
+        check(f'gzip data of an empty {what} file', (code, err.replace('\r\n', '\n')) == (2, 'ERROR empty.gz: the file is empty.\n'), (code, err))
     if POSIX:
         os.mkfifo(f'{d}/pipe')
         for words, what in (((a, f'{d}/pipe'), 'a genome'), ((a, b, '--reads-b', f'{d}/pipe'), 'reads'), ((a, '/dev/null'), 'a genome (/dev/null)')):

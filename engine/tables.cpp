@@ -167,8 +167,11 @@ std::vector<std::string> vcfNames(const Genome& genome) {
 void useFirstBases(std::string& text, const Genome& genome, int from, int strand) {
   const int last = int(genome.seq.size()) - 1, size = int(text.size()), lowest = strand ? last - (from + size - 1) : from;
   auto code = std::lower_bound(genome.ambiguous.begin(), genome.ambiguous.end(), std::pair(lowest, '\0'));
-  for (; code != genome.ambiguous.end() && code->first < lowest + size; ++code)
-    text[std::size_t(strand ? last - code->first - from : code->first - from)] = (strand ? "CAAGCAAAAC" : "ACGACACAAA")[std::string_view("RYKMSWBDHV").find(code->second)];
+  for (; code != genome.ambiguous.end() && code->first < lowest + size; ++code) {
+    // First the index, then the choice. GCC 12.3 and 14.2 make wrong code for (strand ? "..." : "...")[f(x)]: without strand, f(x) is never called.
+    const std::size_t letter = std::string_view("RYKMSWBDHV").find(code->second);
+    text[std::size_t(strand ? last - code->first - from : code->first - from)] = strand ? "CAAGCAAAAC"[letter] : "ACGACACAAA"[letter];
+  }
 }
 
 std::string infoText(std::string_view text) {            // spaces, and the characters that have a meaning in INFO
