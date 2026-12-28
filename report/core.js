@@ -422,7 +422,7 @@ function createContext(results, detail) {
   const downloads = (kind, words, ok = () => true) => { const list = pairNames.filter(ok); return list.length ? `<p class="downloads">${list.map(k => download(kind, `${words}${three ? ` of ${k[0]} and ${k[1]}` : ''} (TSV)`, k)).join('')}</p>` : ''; };
   // A whole level: key = the one or two important graphs, table = the table of all genomes and pairs, extra = items for "more"
   function section(id, { key = '', table: main = '', extra = [], method: how = '' }) {
-    return `<section id="${id}"><header>${LEVEL[id] ? `<p class="level">Level ${LEVEL[id]} of 7</p>` : ''}<h2>${TITLE[id]}</h2><p class="resolution">${SEE[id]}</p></header>${stepBox(id)}${key}${main}${quiz(answers(id))}${more(id, extra)}${how}</section>`;
+    return `<section id="${id}"><header><p class="level">${LEVEL[id] ? `Level ${LEVEL[id]} of 7 ` : ''}<span class="resolution">${SEE[id]}</span></p><h2>${TITLE[id]}</h2></header>${stepBox(id)}${key}${main}${quiz(answers(id))}${more(id, extra)}${how}</section>`;
   }
 
   // ----- small graphs for a narrow column, 340 units wide -----

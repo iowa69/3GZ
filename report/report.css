@@ -98,10 +98,10 @@ section > header { border-top: 6px solid var(--ink); padding-top: 14px; margin-b
 .panel-title { font-weight: 700; margin: 0 0 8px; line-height: 1.35; max-width: none; } .panel .words { margin: -2px 0 8px; }
 .extra { border: 2px solid var(--ink); border-radius: 10px; margin: 20px 0; } .extra > summary { padding: 12px 18px; font-weight: 700; font-size: 19px; cursor: pointer; } .extra > summary:hover { background: var(--pale); border-radius: 8px; } .extra > div { padding: 0 20px 12px; } .extra[open] > summary { border-bottom: 1px solid var(--line); }
 .duo { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 440px), 1fr)); gap: 0 36px; align-items: start; } .duo > * { min-width: 0; } .extra .side { column-gap: 22px; } .key i.dashed { width: 0; height: 16px; border-radius: 0; border-left: 2px dashed var(--ink); margin: 0 4px; }
-.tall .scroll { max-height: 262px; overflow: auto; } .tight .matrix th, .tight .matrix td { padding-top: 4px; padding-bottom: 4px; line-height: 1.4; } /* a table with its buttons beside the title, and with rows that are not so high */
+.tall .scroll { max-height: 262px; overflow: auto; } .tight .matrix th, .tight .matrix td { padding-top: 3px; padding-bottom: 3px; line-height: 1.38; } /* a table with its buttons beside the title, and with rows that are not so high */
 .tight > .tableblock, .tableblock.tight, .tableblock.tall { display: flex; flex-wrap: wrap; align-items: center; gap: 0 10px; margin: 24px 0 18px; } .tight > .tableblock > h3, .tableblock.tight > h3, .tableblock.tall > h3 { margin-right: auto; } .tight > .tableblock > button, .tableblock.tight > button, .tableblock.tall > button { order: 1; margin: 0 0 4px; } .tight > .tableblock > :not(h3, button), .tableblock.tight > :not(h3, button), .tableblock.tall > :not(h3, button) { order: 2; flex: 0 0 100%; min-width: 0; margin-top: 2px; margin-bottom: 4px; }
 .tight > .tableblock > .words, .tall > .words, .level-map .words, .level-map .note p { max-width: none; }
-@media (min-width: 1001px) { #events .step, #letters .step, #proteins .step { grid-template-columns: .8fr 1.9fr 1.65fr .85fr; margin-bottom: 20px; } :is(#events, #letters, #proteins) .step > div { padding: 10px 13px; } :is(#events, #letters, #proteins) .step p { font-size: 16px; line-height: 1.36; } }
+@media (min-width: 1001px) { #events .step, #letters .step, #proteins .step { grid-template-columns: .85fr 2.15fr 1.4fr .85fr; margin-bottom: 20px; } :is(#events, #letters, #proteins) .step > div { padding: 10px 13px; } :is(#events, #letters, #proteins) .step :is(p, li) { font-size: 16px; line-height: 1.36; } }
 #tab-genes td, #tab-genes tbody th { font-size: 15.5px; line-height: 1.35; padding-top: 6px; padding-bottom: 5px; } #tab-genes tr.group th { padding-top: 9px; }
 .under-panel { font-size: 16px; line-height: 1.4; margin: 8px 0 0; } .lists .panel .scroll { max-height: 330px; overflow: auto; } .lists thead th, .tall thead th { position: sticky; top: 0; background: #fff; box-shadow: 0 2px 0 var(--ink); z-index: 1; }
 button.fasta { font-size: 14.5px; padding: 1px 8px; border-width: 1.5px; } .tableblock > button.fasta, p button.fasta { font-size: 16px; padding: 5px 14px; margin: 0 10px 8px 0; border-width: 2px; }
@@ -111,7 +111,7 @@ button.fasta { font-size: 14.5px; padding: 1px 8px; border-width: 1.5px; } .tabl
  #tab-bases td { font-size: 15px; }
 .key i.gA { background: var(--A); } .key i + i { margin-left: -3px; }
 .quiz { background: var(--pale); } .quiz + .extra { margin-top: -10px; } .quiz > div { padding-top: 4px; }
-.downloads { max-width: none; margin: -16px 0 20px; } .downloads.after { margin: 22px 0 -14px; } #tab-partners table { font-size: 15.5px; } #tab-partners th, #tab-partners td { padding-right: 10px; }
+.downloads { max-width: none; margin: -16px 0 20px; } .downloads.after { margin: 22px 0 -14px; } #tab-partners table { font-size: 15.5px; } #tab-partners th, #tab-partners td { padding-right: 9px; } #tab-partners td:nth-child(8) { min-width: 108px; }
 .answers .of-pair { display: flex; gap: 12px; margin: 5px 0 0; } .pairs-of { flex: none; } .pairs-of .badge { min-width: 23px; padding: 0 5px; margin-right: 2px; font-size: 15px; } .of-pair > span:last-child { max-width: 82ch; }
 
 /* limits and sources: short texts in two columns */
