@@ -34,7 +34,7 @@ const EXPLAIN = {
   mash: c => ({
     shows: `The horizontal axis is the identity that we measured by alignment (ANI). The vertical axis is the part of the k-mers that the two genomes share (the Jaccard index). The curve is the theory: it assumes that SNPs are the only difference. Each point is one pair of your genomes.`,
     read: [['The curve falls fast', 'a small loss of identity removes many shared k-mers.'],
-      ['A point on the curve', 'SNPs explain the lost k-mers. Both genomes have nearly the same genes.'],
+      ['A point on the curve', 'SNPs alone can explain the lost k-mers. But extra DNA and clusters of SNPs can also cancel each other. Check the aligned part in level 3.'],
       ['A point below the curve', 'more k-mers are missing than SNPs can explain. One genome has DNA that the other does not have.']],
     cannot: `It cannot tell you which DNA is missing. Levels 3 and 5 show that.`,
     careful: `Mash uses almost the same curve to estimate the identity. If a point is below the curve, Mash gives an identity that is too low. A hollow point has no ANI. It is drawn at the Mash estimate.` }),
@@ -64,6 +64,13 @@ const EXPLAIN = {
       ['A long tail to the left, or two hills', 'some regions are much more different than others. This can come from recombination with another strain.']],
     cannot: `It cannot show regions that do not align. They have no identity value. So the graph looks better than the whole genome is.`,
     careful: `Windows with fewer than 500 aligned bases are left out. Their identity would be too uncertain.` }),
+  kinds: c => ({
+    shows: `Each bar is one kind of difference of 50 bases or more. Its length is the number of bases in all pieces of this kind. The text gives the bases and the number of pieces.`,
+    read: [['"Only" one genome', 'the other genome has no partner for this DNA at this place. It can be extra DNA, or a copy of a repeat.'],
+      ['"Divergent" (white bar with a plum frame)', 'both genomes have DNA here, but its identity is below about 80%.'],
+      ['"Inverted" and "moved"', 'the DNA is in both genomes, but in another direction or at another place.']],
+    cannot: `It cannot tell you if one genome gained the piece or the other one lost it. For that you need more genomes.`,
+    careful: `One very large piece can make a long bar. Read the number of pieces, too. A block that is inverted and moved is counted once, as inverted.` }),
   events: c => ({
     shows: `Each dot is one difference of 50 bases or more. The horizontal axis is its size. This axis is logarithmic: each step is ten times larger.`,
     read: [['Dots at 1,000 to 2,000 bases', 'this is the typical size of an insertion sequence (a small mobile element).'],
@@ -74,7 +81,7 @@ const EXPLAIN = {
   matrix: c => ({
     shows: `Each row is the base in genome ${c.A}. Each column is the base in genome ${c.B}. The number is how many SNPs have this change.`,
     read: [['High numbers for A-G and C-T', 'these are transitions. In most bacteria they are more frequent than transversions.'],
-      ['The table is about equal on both sides of the diagonal', 'this is expected, because neither genome is the ancestor.'],
+      ['The table is about equal on both sides of the diagonal', 'the changes in the two directions balance each other. So the aligned parts of both genomes have the same base composition. This does not tell you which genome changed.'],
       ['One change is much higher than the others', 'this can come from a mutation bias, or from damaged DNA or a sequencing error.']],
     cannot: `It cannot tell you the direction of the change. "A to G" only means: A in genome ${c.A}, G in genome ${c.B}.`,
     careful: `With fewer than about 100 SNPs, these numbers change a lot by chance.` }),
@@ -85,7 +92,7 @@ const EXPLAIN = {
     cannot: `It cannot tell you if an indel is real. For that you need reads.`,
     careful: `In a repeat, an indel has several correct positions. We always report the left-most one. Your tool may report another one. Both are correct.` }),
   proteins: c => ({
-    shows: `We predict the proteins of both genomes. Then we pair each protein with its best match. The bars show how many pairs have each identity. The mean of all pairs is the AAI.`,
+    shows: `We predict the proteins of both genomes. Then we pair each protein with its best match. The height of a bar is the part of all pairs that have this identity, in percent. The mean of all pairs is the AAI.`,
     read: [['A very high bar at 100%', 'most proteins are exactly the same.'],
       ['A hill at 50-70%', 'the genomes are distant, but many proteins are still related.'],
       ['Few pairs', 'the two genomes share few genes.']],
@@ -175,8 +182,8 @@ const EXPLAIN = {
     careful: `The k-mer methods assume that the SNPs are spread evenly. If the SNPs are close together, they break fewer 21-mers, and the identity looks higher.` }),
   // ----- level 3 -----
   map: c => ({
-    shows: `The upper bar is genome ${c.A}. The lower bar is genome ${c.B}. Each band joins a region of genome ${c.A} with its partner in genome ${c.B}.`,
-    read: [['Bands that go straight down', 'the two genomes have the same order.'],
+    shows: `Each thick bar is one genome at true scale. Each band joins a region of one genome with its partner in the genome below.${c.n3 ? ' Genome B is in the middle, so you can follow a region from A over B to C.' : ''}`,
+    read: [['Bands that go straight down', 'the genomes have the same order.'],
       ['Plum bands', 'inverted or moved regions. An inverted band is twisted like an hourglass.'],
       ['White gaps between the bands', 'DNA without a partner. Level 5 lists these pieces.'],
       ['All bands lean to the same side', 'one genome has extra DNA before this place, or its file starts at another point of the circle.']],
@@ -213,7 +220,7 @@ const EXPLAIN = {
     careful: `SNPs that stand side by side can also be one wrong alignment. Look at the zone "cluster" in level 6.` }),
   // ----- level 5 -----
   places: c => ({
-    shows: `The upper graph is genome ${c.A}, the lower graph is genome ${c.B}. Each pin is one piece of 50 bases or more. The horizontal axis is its position. The height is its size. This axis is logarithmic: each step is ten times larger.`,
+    shows: `Each genome has its own bar, and all bars have the same scale. Below the bar there is one row for each other genome. Each pin is one piece of 50 bases or more: its place, and its size. The height is logarithmic: each line is one hundred times larger than the line below.`,
     read: [['Pins over the whole genome', 'many separate events.'],
       ['High pins', 'large pieces. A prophage has often 10,000 to 50,000 bases.'],
       ['Many pins at one place', 'a region that changes often.']],
@@ -229,12 +236,12 @@ const EXPLAIN = {
     careful: `Two events at the same place are counted as one piece.` }),
   // ----- level 6 -----
   classes: c => ({
-    shows: `DNA has two strands. A change from C to T on one strand is a change from G to A on the other strand. So the 12 kinds of SNP make 6 classes. The bars show how often each class occurs for 1,000 base pairs of this type.`,
+    shows: `DNA has two strands. A change from C to T on one strand is a change from G to A on the other strand. So the 12 kinds of SNP make 6 classes. The bars show how many SNPs each class has. The table gives also the rate: SNPs for 1,000 base pairs of this type.`,
     read: [['The two transition classes are the highest', 'normal for most bacteria.'],
-      ['C:G to T:A and T:A to C:G are about equal', 'both genomes have changed in a similar way since they separated.'],
-      ['One class is much higher than its opposite', 'genome composition is changing, or one sample had damaged DNA.']],
+      ['C:G to T:A and T:A to C:G are about equal', 'the aligned parts of both genomes have the same GC content.'],
+      ['One class is much higher than its opposite', 'the aligned parts of the two genomes have a different GC content, or one sample had damaged DNA.']],
     cannot: `It cannot show the direction of evolution. "C:G to T:A" only means: C:G in genome ${c.A}, T:A in genome ${c.B}.`,
-    careful: `We divide by the number of base pairs of this type. So genomes with much GC and genomes with little GC can be compared.` }),
+    careful: `A genome with little GC has fewer C:G pairs, so its rate for C:G is higher for the same count. Compare counts inside one genome. Use the rate only to compare genomes with a different GC content.` }),
   codon: c => ({
     shows: `These are only the SNPs inside predicted genes of genome ${c.A}. The bars show at which place of the codon they are.`,
     read: [['The third position is much higher', 'normal. Many changes at the third position do not change the amino acid, so they stay in the population.'],
@@ -282,7 +289,7 @@ const EXPLAIN = {
   private: c => ({
     shows: `All three graphs use the positions of genome A. Each graph shows the places where only one genome has another base, as SNPs per 1,000 aligned bases.`,
     read: [['One graph is high everywhere', 'this genome is the most distant one.'],
-      ['A peak in one graph only', 'only this genome changed here. It may have received DNA from another strain.'],
+      ['A peak in one graph only', 'only this genome differs here. It may have received DNA from another strain.'],
       ['Peaks at the same place in more graphs', 'this region changes fast in all genomes.']],
     cannot: `It cannot show DNA that genome A does not have. For that, look at the pair of genomes B and C.`,
     careful: `"Only genome B differs" does not mean that genome B has the new base. Genomes A and C may both have the new one. An outgroup can answer this.` }),
@@ -334,11 +341,11 @@ const QUESTIONS = {
         a: `The genomes have ${num(all)} different 21-mers. ${strong(num(core))} of them (${pct(core / Math.max(1, all), 1)}) are in ${c.three ? 'all three genomes' : 'both genomes'}.`,
         more: 'One SNP changes up to 21 words. So a small number of SNPs already removes many shared words.', at: 'fig-upset', see: 'Graph: groups of 21-mers' },
       { q: 'How similar are the genomes, if we look at the words only?',
-        a: p.mash === null ? `${a} and ${b} share no 21-mer. So we cannot estimate an identity.` : `The Jaccard index is ${strong(fix(p.jaccard, 4))}. This gives an identity of ${strong(identityText(p.mashIdentity))} (Mash method). ${p.ani === null ? 'There is no ANI for this pair.' : `The alignment gives an ANI of ${identityText(p.ani)}.`}`,
+        a: p.mash === null ? `${a} and ${b} share no 21-mer. So we cannot estimate an identity.` : `The Jaccard index is ${strong(correlationText(p.jaccard))}. This gives an identity of ${strong(identityText(p.mashIdentity))} (Mash method). ${p.ani === null ? 'There is no ANI for this pair.' : `The alignment gives an ANI of ${identityText(p.ani)}.`}`,
         more: p.jaccard < 0.01 ? 'With so few shared words, this identity is not reliable.' : 'The k-mer method needs no alignment. So it is a second, nearly independent check of the ANI.', at: 'fig-methods', see: 'Graph: identity by three methods' },
       { q: 'Do SNPs alone explain the missing words?',
         a: theory === null ? 'We cannot test this, because there is no ANI for this pair.' : p.jaccard === 1 ? 'No word is missing. Both genomes have exactly the same words.'
-          : `If SNPs were the only difference, and if they were spread evenly, the Jaccard index would be ${strong(fix(theory, 3))}. We measure ${strong(fix(p.jaccard, 3))}. ${p.jaccard < 0.97 * theory ? 'So more words are missing: at least one genome has DNA that the other one does not have.' : p.jaccard > 1.03 * theory ? 'So more words are shared than expected: many SNPs are close together and break the same words.' : 'The two values are close.'}`,
+          : `If SNPs were the only difference, and if they were spread evenly, the Jaccard index would be ${strong(correlationText(theory))}. We measure ${strong(correlationText(p.jaccard))}. ${p.jaccard < 0.97 * theory ? 'So more words are missing: at least one genome has DNA that the other one does not have.' : p.jaccard > 1.03 * theory ? 'So more words are shared than expected: many SNPs are close together and break the same words.' : 'The two values are close.'}`,
         more: 'Two effects work against each other: extra DNA removes shared words, and clusters of SNPs save them. Levels 4 and 5 show both.', at: 'fig-mash', see: 'Graph: Jaccard index against identity' },
       { q: 'Is one genome contained in the other one?',
         a: `${strong(pct(p.containA, 1))} of the words of genome ${a} are in genome ${b}, and ${strong(pct(p.containB, 1))} of the words of genome ${b} are in genome ${a}. ${high === 1 && Math.min(p.containA, p.containB) === 1 ? 'Both sets of words are the same.' : Math.min(p.containA, p.containB) >= 0.9 ? 'So the two genomes have almost the same words.' : high >= 0.95 && Math.min(p.containA, p.containB) < 0.7 ? `So nearly all of genome ${p.containA > p.containB ? a : b} is inside genome ${p.containA > p.containB ? b : a}.` : 'So no genome is simply a part of the other one.'}`,

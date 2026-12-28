@@ -122,7 +122,7 @@ PARTS.size = R => {
     return wideTable('tab-size', 'Size and composition', '', [
       row('Name', g => esc(shortName(g.label))), row('Length (bases)', g => num(g.length), (p, k) => many(Math.abs(genome(k[0]).length - genome(k[1]).length), 'base'), 'pair: difference'),
       row('Contigs', g => num(g.contigs.length)), row('N50 (bases)', g => num(g.n50)), row('Longest contig (bases)', g => num(contigs(g.label).lengths[0])), row('Shortest contig (bases)', g => num(contigs(g.label).lengths[g.contigs.length - 1])),
-      row('GC content', g => gcText(g), (p, k) => { const d = Math.abs(genome(k[0]).gc - genome(k[1]).gc); return fix(d, d < 0.1 ? 3 : 2) + ' points'; }, 'pair: difference'),
+      row('GC content', g => gcText(g), (p, k) => { const d = Math.abs(genome(k[0]).gc - genome(k[1]).gc); return (d && d < 0.001 ? '<0.001' : fix(d, d && d < 0.1 ? 3 : 2)) + ' points'; }, 'pair: difference'),
       row('Tetranucleotide correlation', undefined, p => correlationText(p.tetra)),
       row('A', base(0)), row('C', base(1)), row('G', base(2)), row('T', base(3)), row('Unknown letters (N)', g => num(g.unknown)),
       row('Repeated sequence', g => pct(g.repeated)), row('Predicted proteins', g => num(g.orfs), undefined, '100 amino acids or more'), row('Part inside predicted genes', g => pct(genes(g.label).covered / g.length)),

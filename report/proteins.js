@@ -1,13 +1,13 @@
 // proteins.js - level 7: the predicted proteins, their partners, and what the differences do to them.
 PARTS.proteins = R => {
   const { three, pairNames, openPairs, genome, orfsOf, P, D, isOpen, badge, pairBadges, inside, alone, changes, changedGenes, xOf, where, cell, strandSign, binPlace, goTo, goMark, effectWords, TYPE_WORDS, zoneWords, amino, cite,
-    figure, panel, none, together, pairTables, wideTable, method, section, small } = R;
+    figure, panel, none, together, forPairs, pairTables, wideTable, method, section, small } = R;
 
   // Identity of the protein pairs: small panels with the same axis, bars as a part of all pairs
   const keyFigure = () => {
     const BINS = 24, from = i => 52 + 2 * i, bin = q => (q.identity === 100 ? BINS : Math.max(0, Math.min(BINS - 1, Math.floor((q.identity - 52) / 2)))), counts = Object.fromEntries(pairNames.map(k => { const c = new Array(BINS + 1).fill(0); for (const q of D(k).proteins) c[bin(q)]++; return [k, c]; }));
     const name = i => (i === BINS ? 'exactly 100%' : i === 0 ? 'below 54%' : `${from(i)}% to ${from(i) + 2}%`), H = 168, base = 140, L = 34, w = (340 - L) / (BINS + 1);
-    return together('fig-proteins', { name: `Identity of the proteins: ${listOf(pairNames.map(k => `the mean (AAI) is ${P(k).aai === null ? 'not available' : identityText(P(k).aai)} for ${k[0]} and ${k[1]}`))}`, key: 'proteins', side: true, all: true, words: 'The height is the part of all protein pairs, in percent. All panels have the same scale. The grey bar on the right is the pairs that are exactly the same.' }, k => {
+    return together('fig-proteins', { name: `Identity of the proteins: the mean (AAI) is ${forPairs(k => (P(k).aai === null ? 'not available' : identityText(P(k).aai)))}`, key: 'proteins', side: true, all: true, words: 'The height is the part of all protein pairs, in percent. All panels have the same scale. The grey bar on the right is the pairs that are exactly the same.' }, k => {
       const p = P(k), c = counts[k], n = p.proteinPairs;
       if (!n) return none(p.proteinsA + p.proteinsB ? 'We found no pair of matching proteins.' : 'We found no predicted proteins.');
       let s = '';

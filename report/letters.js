@@ -1,11 +1,11 @@
 // letters.js - level 6: every SNP and every indel, by kind, codon position, reading frame and certainty.
 PARTS.letters = R => {
   const { three, pairNames, openPairs, seqOf, P, D, pairBadges, changes, classes, snpRate, rateText, where, cell, goTo, effectWords, TYPE_WORDS, zoneWords, amino, cite,
-    figure, panel, none, together, pairTables, wideTable, downloads, method, section, small, smallShares } = R;
+    figure, panel, none, together, forPairs, pairTables, wideTable, downloads, method, section, small, smallShares } = R;
   const SHADES = ['#F7E3EC', '#E2A9C3', '#C25E8B', '#8B0F50'], noSnp = k => `There is no SNP between ${k[0]} and ${k[1]}.`;
 
   // The table "base in one genome, base in the other genome", small, one for each pair
-  const keyFigure = () => together('fig-matrix', { name: `SNPs by type of change: ${openPairs.length ? listOf(openPairs.map(k => `${num(P(k).snps)} between ${k[0]} and ${k[1]}`)) : 'no pair can be compared'}`, key: 'matrix', side: true, words: 'The row is the base in the first genome, and the column is the base in the second genome. A thick frame marks a transition. The darkest field has the most SNPs of this pair, so compare the numbers and not the colours of two panels.' }, k => {
+  const keyFigure = () => together('fig-matrix', { name: `SNPs by type of change: ${openPairs.length ? forPairs(k => many(P(k).snps, 'SNP'), openPairs) : 'no pair can be compared'}`, key: 'matrix', side: true, words: 'The row is the base in the first genome, and the column is the base in the second genome. A thick frame marks a transition. The darkest field has the most SNPs of this pair, so compare the numbers and not the colours of two panels.' }, k => {
     const p = P(k), max = Math.max(1, ...p.snpsByChange), size = 62, L = 62, total = p.snps;
     if (!total) return none(`${noSnp(k)} We compared ${num(p.matches)} bases, one by one.`);
     let s = text(L + 2 * size, 14, `Genome ${k[1]}`, 'middle', 'tick') + `<text transform="translate(12 ${42 + 2 * size}) rotate(-90)" text-anchor="middle" class="tick">Genome ${k[0]}</text>`;

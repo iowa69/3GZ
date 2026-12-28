@@ -5,7 +5,7 @@
 PARTS.landscape = R => {
   const { G, labels, three, pairNames, openPairs, genome, seqOf, orfsOf, P, D, isOpen, badge, pairBadges, who, once, spread, gaps, genesIn, geneNames, windowPlace, topWindows, snpRate, rateText,
     span, xOf, where, cell, strandSign, across, goTo, goMark, placeTicks, effectWords, zoneWords, amino, cite, farWords, density, track, rateTip, highest, poissonRows,
-    figure, noGraph, panel, none, together, pairTables, wideTable, explain, method, section } = R;
+    figure, noGraph, panel, none, together, forPairs, pairTables, wideTable, explain, method, section } = R;
   const REGION = 40000, LETTERS = 64;
   let ref = 'A', focus = 1, step = -1;                     // step = the place in the list of differences, -1 if the reader chose another place
   const others = () => labels.filter(l => l !== ref), pairOf = l => (ref < l ? ref + l : l + ref), at = (k, v) => (k[0] === ref ? v.a : v.b);
@@ -159,7 +159,7 @@ PARTS.landscape = R => {
   // ----- graphs of all pairs -----
   const densityFigure = () => {
     const high = highestOf(openPairs);
-    return together('fig-density', { name: `SNPs per 1,000 aligned bases along the genome: ${listOf(openPairs.map(k => `the mean is ${rateText(snpRate(P(k)))} for ${k[0]} and ${k[1]}`))}`, key: 'density',
+    return together('fig-density', { name: `SNPs per 1,000 aligned bases along the genome: the mean is ${forPairs(k => rateText(snpRate(P(k))), openPairs)}`, key: 'density',
       words: `${three ? 'All panels have the same scale. The horizontal axis is the first genome of the pair. ' : ''}The numbers mark the windows with most SNPs (ten at most). They are in the table "Windows with most SNPs" below.` }, k => {
       const p = P(k), a = k[0], top = topWindows(k), few = isFew(k);
       if (!p.snps) return none(`There is no SNP between ${a} and ${k[1]}. We compared ${num(p.matches)} bases.`);
@@ -197,12 +197,12 @@ PARTS.landscape = R => {
   function poissonFigure(k) {
     const s = spread(k), p = P(k);
     if (!s.testable) return none(p.snps ? `There ${p.snps === 1 ? 'is' : 'are'} only ${many(s.total, 'SNP')} in ${many(s.count, 'window')} with 500 aligned bases or more. We need at least 20 SNPs and 20 windows for this test.` : 'There is no SNP. So there is nothing to test.');
-    const { rows, none } = poissonRows(k);
+    const { rows, none: zero } = poissonRows(k);
     const every = Math.ceil(rows.length / 14), small = v => (v < 0.05 ? '<0.1' : v < 100 ? fix(v, 1) : num(v));
     const items = rows.map((r, i) => ({ value: r.value, mark: r.mark, label: r.last ? `${r.first}+` : i % every === 0 && i < rows.length - 2 ? String(r.first) : '', fill: COLOR.diff, tip: `${r.name} SNPs: ${many(r.value, 'window')}, ${small(r.mark)} expected by chance` }));
     const verdictWords = s.index > 1 + s.noise ? 'the SNPs are clustered' : s.index < 1 - s.noise ? 'the SNPs are spread more evenly than by chance' : 'chance alone can explain the pattern';
     return panel(`Are the SNPs clustered? The index of dispersion is ${fix(s.index, 1)}: ${verdictWords}`,
-      `Bars: windows that we see. <span class="key"><i class="ring dark"></i>windows that we expect if chance alone places the SNPs</span> By chance, ${small(none)} windows would have no SNP. We see ${num(s.none)}.`,
+      `Bars: windows that we see. <span class="key"><i class="ring dark"></i>windows that we expect if chance alone places the SNPs</span> By chance, ${small(zero)} windows would have no SNP. We see ${num(s.none)}.`,
       barChart({ items, xTitle: 'SNPs in a window of 1,000 bases', yTitle: 'Windows', label: 'Windows by number of SNPs, observed and expected' }), 'poisson', [['SNPs in the window', 'Windows observed', 'Windows expected by chance'], rows.map(r => [r.name, num(r.value), small(r.mark)])]);
   }
   function spacingFigure(k) {

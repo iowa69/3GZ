@@ -139,7 +139,7 @@ function createContext(results, detail) {
   const amino = code => AMINO3[AMINO[code]];
   const cite = key => { const [citation, doi] = SOURCES[key] || EXTRA_SOURCES[key]; return `<a href="https://doi.org/${doi}">${esc(citation)}</a>`; };
   // Why a pair has no graph or number in levels 4 to 6: one sentence.
-  const tooFar = () => (P(k).copies ? 'One file contains the same sequence more than once, so 3GZ cannot align the genomes. Please check the file.' : `Only ${pct(P(k).afA, 1)} of genome ${P(k).first} and ${pct(P(k).afB, 1)} of genome ${P(k).second} can be aligned${P(k).alignedIdentity !== null && P(k).alignedIdentity < LIMITS.minAni.value ? `, and the identity of this part is only ${identityText(P(k).alignedIdentity)}` : ''}. A list of SNPs would describe only that small part. It would mislead you. Please read level 7 (proteins).`);
+  const tooFar = k => (P(k).copies ? 'One file contains the same sequence more than once, so 3GZ cannot align the genomes. Please check the file.' : `Only ${pct(P(k).afA, 1)} of genome ${P(k).first} and ${pct(P(k).afB, 1)} of genome ${P(k).second} can be aligned${P(k).alignedIdentity !== null && P(k).alignedIdentity < LIMITS.minAni.value ? `, and the identity of this part is only ${identityText(P(k).alignedIdentity)}` : ''}. A list of SNPs would describe only that small part. It would mislead you. Please read level 7 (proteins).`);
   const farWords = k => tooFar(k).replace(' Please read level 7 (proteins).', '');
   const farNote = k => `<p class="none">${pairBadges(k)} ${farWords(k)}</p>`;
 
@@ -252,10 +252,12 @@ function createContext(results, detail) {
     if (!drawn.length) return noGraph(id, name, [...new Set(list.map(([, q]) => q.none))].join('<br>'));
     if (!three && !side) { const q = list[0][1]; return figure(id, q.title, q.words || words, q.body, key || q.key, q.data, { k: list[0][0], ...more, ...q.more }); }
     const [first, shown] = drawn[0], data = drawn.filter(([, q]) => q.data);
-    const one = ([k, q]) => `<div class="panel" id="${id}-${k}"><p class="panel-title">${pairBadges(k)} ${q.body ? q.title || '' : ''}</p>${q.body ? (q.words ? `<p class="words">${q.words}</p>` : '') + q.body : `<p class="none">${q.none}</p>`}</div>`;
+    const one = ([k, q]) => `<div class="panel" id="${id}-${k}"><p class="panel-title">${pairBadges(k)} ${q.body ? q.title || '' : ''}</p><div>${q.body ? (q.words ? `<p class="words">${q.words}</p>` : '') + q.body : `<p class="none">${q.none}</p>`}</div></div>`;
     return `<figure id="${id}"><figcaption>${name}</figcaption>${words ? `<p class="words">${words}</p>` : ''}<div class="${side ? 'side' : 'stack'}">${list.map(one).join('')}</div>${under([explain(key || shown.key, { k: first, panels: true, ...more, ...shown.more })]
       .concat(data.length ? [toggle('The exact numbers', 'Close the numbers', 'numbers', data.map(([k, q]) => `<div data-part="${k}"><h4>${pairBadges(k)}</h4>${table(...q.data)}</div>`).join('') + saveTable(id.replace(/^fig-/, '')))] : []))}</figure>`;
   }
+  // "98.7% (A and B), 45% (A and C)": one value for each pair, for titles
+  const forPairs = (f, list = pairNames) => (three ? list.map(k => `${f(k)} (${k[0]} and ${k[1]})`).join(', ') : list.map(f).join(''));
   // One list for each pair, below each other. make(k) returns { title, words, head, rows, all } or none(...).
   function pairTables(id, name, words, make, { all = false } = {}) {
     const list = pairNames.map(k => [k, all || isOpen(k) ? make(k) : none(farWords(k))]), short = id.replace(/^tab-/, '');
@@ -360,7 +362,7 @@ function createContext(results, detail) {
   }
 
   // The numbers that explain.js needs for the questions and answers of one pair
-  const closed = () => [
+  const closed = k => [
     { q: 'Why is this level closed for this pair?', a: tooFar(k), more: `3GZ needs an ANI of ${LIMITS.minAni.value}% or more, and ${100 * LIMITS.minAf.value}% or more of one genome must align.`, at: 'fig-dotplot', see: 'Graph: dot plot' },
     { q: 'What can I use for this pair?', a: P(k).copies ? 'Remove the second copy of the sequence from the file, and start 3GZ again.' : `The proteins. ${P(k).aai === null ? 'But we found no matching proteins.' : `Their mean identity (AAI) is ${strong(identityText(P(k).aai))}, from ${many(P(k).proteinPairs, 'pair')}.`} The words of 21 bases (level 2) and the composition (level 1) work for every pair, too.`, more: '', at: 'fig-proteins', see: 'Level 7: proteins' },
     { q: 'Which genomes can I compare base by base?', a: `Genomes of the same species, or of close species. Their ANI is usually above ${LIMITS.lettersAni.value}%.`, more: `Between ${LIMITS.minAni.value}% and ${LIMITS.lettersAni.value}% 3GZ gives a list, with a warning.`, at: 'about', see: 'Limits and sources' }];
@@ -371,6 +373,6 @@ function createContext(results, detail) {
     once, skew, genes, contigs, tetra, silent, spread, gaps, blocks, indelsOf, masks, trio, families, genesIn, geneNames, gcOf, changes, changedGenes, inside, alone, classes, windowPlace, topWindows, longestGap, snpRate, rateText, gcText,
     span, xOf, where, cell, strandSign, across, goTo, goMark, clickable, lens, placeTicks, binPlace, effectWords, TYPE_WORDS, zoneWords, amino, cite, farWords, farNote,
     events, elsewhere, mobile, pieces, KINDS, kindFill, density, track, rateTip, highest, poissonRows,
-    toggle, explain, table, saveTable, full, figure, noGraph, tableBlock, panel, none, together, pairTables, wideTable,
+    toggle, explain, table, saveTable, full, figure, noGraph, tableBlock, panel, none, together, forPairs, pairTables, wideTable,
     LEVEL, TITLE, seenList, stepBox, answers, later, more, method, download, downloads, section, small, smallBars, smallColumns, smallShares, noTrio, oddOne, facts };
 }

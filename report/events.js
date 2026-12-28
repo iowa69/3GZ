@@ -1,7 +1,7 @@
 // events.js - level 5: pieces of 50 bases or more that are extra, divergent, inverted or moved.
 PARTS.events = R => {
   const { G, labels, three, pairNames, P, D, isOpen, badge, pairBadges, genome, where, cell, xOf, span, goTo, goMark, placeTicks, pieces, mobile, KINDS, kindFill, cite,
-    figure, noGraph, panel, none, together, pairTables, wideTable, downloads, method, section, small, smallBars } = R;
+    figure, noGraph, panel, none, together, forPairs, pairTables, wideTable, downloads, method, section, small, smallBars } = R;
   const nothing = k => `There is no structural difference of 50 bases or more between ${k[0]} and ${k[1]}.`;
   const far = k => P(k).mode === 'proteins' && !P(k).copies, anyPiece = pairNames.some(k => pieces(k).length);
   const kindColor = kind => (kind.startsWith('only ') ? COLOR[kind.slice(5)] : COLOR.diff), colors = kind => (kind === 'divergent' ? '#fff' : kindFill(kind));
@@ -15,7 +15,7 @@ PARTS.events = R => {
   const basesOf = (k, kind) => sumOf(pieces(k).filter(e => e.kind === kind).map(e => e.length));
   const keyFigure = () => {
     const max = Math.max(1, ...pairNames.flatMap(k => KINDS(k).map(q => basesOf(k, q))));
-    return together('fig-events', { name: `Pieces of 50 bases or more: ${listOf(pairNames.map(k => `${num(pieces(k).length)} between ${k[0]} and ${k[1]}`))}`, key: 'events', side: true, all: true, words: `The length of a bar is the number of bases in all pieces of this kind. All panels have the same scale. For divergent, inverted and moved pieces, this is the length in the first genome.` }, k => {
+    return together('fig-events', { name: `Pieces of 50 bases or more: ${forPairs(k => num(pieces(k).length))}`, key: 'kinds', side: true, all: true, words: `The length of a bar is the number of bases in all pieces of this kind. All panels have the same scale. For divergent, inverted and moved pieces, this is the length in the first genome.` }, k => {
       const list = pieces(k);
       if (!list.length) return none(nothing(k));
       return panel(`largest: ${many(list[0].length, 'base')}`, '', smallBars(`Bases in the pieces between ${k[0]} and ${k[1]}`, KINDS(k).map(q => { const own = list.filter(e => e.kind === q), n = basesOf(k, q); return [cap(q), n, kindColor(q) === COLOR.diff ? (q === 'divergent' ? '#fff' : COLOR.diff) : kindFill(q), own.length ? `${bp(n)} in ${num(own.length)}` : 'none', q === 'divergent' ? `stroke="${COLOR.diff}" stroke-width="2.5"` : '']; }), 78, max),

@@ -32,7 +32,7 @@ PARTS.synteny = R => {
     const ends = [labels[0], labels[labels.length - 1]];
     ends.forEach((l, i) => { for (const t of niceTicks(genome(l).length, 8)) if (t < genome(l).length * 0.985) s += text(X(l, t + 1), i ? rowOf(l) + bar + 20 : top - 10, t ? bp(t) : '1', t ? 'middle' : 'start', 'tick'); });
     const odd = joins.map(k => D(k).blocks.filter(oddBlock).length), sum = sumOf(odd);
-    return figure('fig-map', sum ? `Map of all genomes: ${listOf(joins.map((k, i) => `${many(odd[i], 'block')} inverted or moved between ${k[0]} and ${k[1]}`))}` : `Map of ${three ? 'all genomes' : 'the two genomes'}: all blocks have the same order and direction`,
+    return figure('fig-map', sum ? `Map of ${three ? 'all genomes' : 'the two genomes'}: ${three ? joins.map((k, i) => `${num(odd[i])} (${k[0]} and ${k[1]})`).join(', ') + ' blocks are' : many(sum, 'block is', 'blocks are')} inverted or moved` : `Map of ${three ? 'all genomes' : 'the two genomes'}: all blocks have the same order and direction`,
       `Each band joins a region of one genome with its partner in the genome below. White gaps have no partner.${three ? ' The pair A and C is not drawn here. See the dot plots.' : ''} ${keyWords}`, svg(1000, rowOf(ends[1]) + bar + 28, 'Map of the blocks of all genomes', s), 'map');
   }
   // Small dot plots next to each other: every pair at the same scale
